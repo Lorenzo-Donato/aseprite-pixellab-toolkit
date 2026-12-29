@@ -1,0 +1,137 @@
+{
+  "project": "Alikhann",
+  "studio": "Stray Byte Studios",
+  "tile_px": 32,
+  "person_height_px": 50,
+  "min_door_height_px": 58,
+  "char_cell_px": 80,
+  "head_cell_px": 56,
+  "directions": 8,
+  "direction_names": ["S", "SE", "E", "NE", "N", "NW", "W", "SW"],
+  "ink_hex": "#161016",
+  "max_object_colors": 90,
+  "target_object_colors": 36,
+  "max_height_drift_px": 3,
+  "mana_cyan_whitelist": [
+    "fountain",
+    "loot",
+    "stainedglass",
+    "janela",
+    "pote_b",
+    "cama_b",
+    "quadro",
+    "pipe",
+    "ladder"
+  ],
+  "specks_whitelist": [
+    "capim",
+    "capim_b",
+    "capim_seco",
+    "flores",
+    "trigo",
+    "trigo_b",
+    "teia",
+    "junco",
+    "samambaia",
+    "rede",
+    "cracks",
+    "capacho",
+    "house_a",
+    "cabana"
+  ],
+  "tall_objects": {
+    "house_a": 190,
+    "house_b": 180,
+    "house_b2": 170,
+    "house_c": 200,
+    "house_c2": 180,
+    "cabana": 140,
+    "lamp": 90,
+    "stall": 100,
+    "tent": 100,
+    "well": 90,
+    "door": 80,
+    "gate": 80
+  },
+  "closed_helmets": [
+    "helm_iron",
+    "hood_robe",
+    "helm_black",
+    "hood_ash",
+    "mask_beak"
+  ],
+  "ancestries": {
+    "humano": {
+      "body": "human",
+      "unique_body": true,
+      "default_height": 0,
+      "default_build": 0,
+      "ears": null,
+      "tail": false,
+      "silhouette": "Balanced adult medieval proportions, upright stance, broad readable shoulders."
+    },
+    "isok": {
+      "body": "isok",
+      "unique_body": true,
+      "default_height": 0,
+      "default_build": 0,
+      "ears": "head_integrated",
+      "tail": true,
+      "silhouette": "Anthropomorphic rat humanoid: elongated snout, round ears, subtle forward hunch, bare pink tail."
+    },
+    "goblin": {
+      "body": "goblin",
+      "unique_body": true,
+      "default_height": -8,
+      "default_build": 0,
+      "ears": "goblin_orelha",
+      "tail": false,
+      "silhouette": "Shorter (-8px default), pointed lateral ears protruding through helmets, nimble crouched silhouette."
+    },
+    "amurrun": {
+      "body": "amurrun",
+      "unique_body": true,
+      "default_height": 0,
+      "default_build": 0,
+      "ears": "amurrun_orelha",
+      "tail": true,
+      "silhouette": "Feline humanoid of Zarvia: pointed top ears, facial ruff, expressive tail, agile upright posture."
+    },
+    "elfo": {
+      "body": "elfo",
+      "unique_body": true,
+      "default_height": 3,
+      "default_build": 0,
+      "ears": "elfo_orelha",
+      "tail": false,
+      "silhouette": "Slender tapered torso, forest-sage/tarnished-gold under-tunic, cool skin highlight ramp, +3px height and pointed elf ears."
+    },
+    "anao": {
+      "body": "anao",
+      "unique_body": true,
+      "default_height": -5,
+      "default_build": 1,
+      "ears": null,
+      "tail": false,
+      "silhouette": "Broader muscular shoulders/torso, umber/bronze forge under-tunic, warm ruddy skin ramp, -5px height and +1 build."
+    },
+    "halfling": {
+      "body": "halfling",
+      "unique_body": true,
+      "default_height": -8,
+      "default_build": 0,
+      "ears": "halfling_orelha",
+      "tail": false,
+      "silhouette": "Compact nimble shoulders, moss-ochre/hemp under-tunic, warm barefoot tufted feet, -8px height and small pointed ears."
+    },
+    "fungo": {
+      "body": "human",
+      "unique_body": false,
+      "default_height": -6,
+      "default_build": 0,
+      "ears": null,
+      "tail": false,
+      "silhouette": "Low human frame with a broad mushroom cap that yields to headgear."
+    }
+  }
+}
