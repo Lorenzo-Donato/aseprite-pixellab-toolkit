@@ -170,6 +170,62 @@ def main(argv: list[str] | None = None) -> int:
     elif cmd == "blood-export" and len(args) >= 2:
         from . import blood_engine
         print(json.dumps(blood_engine.export_blood_pack_to_fx(root, Path(args[1])), ensure_ascii=False, indent=2))
+    elif cmd == "hair-qa":
+        from . import hair_engine
+        rep = hair_engine.run_hair_overhaul(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "counts": rep["counts"],
+            "averages": rep["averages"],
+            "mcp_ok": rep["mcp_ok"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "hair-export" and len(args) >= 2:
+        from . import hair_engine
+        print(json.dumps(hair_engine.export_hair_overhaul(root, Path(args[1])), ensure_ascii=False, indent=2))
+    elif cmd == "fetch-cavalry-refs":
+        from . import reference_library
+        cat = reference_library.fetch_cavalry_refs(root, per_category_cap=6)
+        print(json.dumps({"total_plates": cat["total_plates"], "category_counts": cat["category_counts"]}, ensure_ascii=False, indent=2))
+    elif cmd == "cavalry-qa":
+        from . import cavalry_engine
+        rep = cavalry_engine.run_cavalry_qa(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "counts": rep["counts"],
+            "mcp_ok": rep["mcp_ok"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "cavalry-export" and len(args) >= 2:
+        from . import cavalry_engine
+        print(json.dumps(cavalry_engine.export_cavalry_pack(root, Path(args[1])), ensure_ascii=False, indent=2))
+    elif cmd == "weather-qa":
+        from . import weather_engine
+        rep = weather_engine.run_weather_engine(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "counts": rep["counts"],
+            "mcp_ok": rep["mcp_ok"],
+            "audits_total": rep["audits_total"],
+            "audits_failed": len(rep["audits_failed"]),
+            "weather_json_issues": rep["weather_json_issues"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "weather-export":
+        from . import weather_engine
+        dest = Path(args[1]) if len(args) >= 2 else None
+        print(json.dumps(weather_engine.export_weather_pack(root, dest), ensure_ascii=False, indent=2))
+    elif cmd == "environment-qa":
+        from . import environment_engine
+        rep = environment_engine.run_environment_engine(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "counts": rep["counts"],
+            "mcp_ok": rep["mcp_ok"],
+            "audits_total": rep["audits_total"],
+            "audits_failed": len(rep["audits_failed"]),
+            "json_issues": rep["json_issues"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "environment-export":
+        from . import environment_engine
+        print(json.dumps(environment_engine.export_environment_pack(root), ensure_ascii=False, indent=2))
     elif cmd == "fencing-qa":
         from . import fencing_engine
         rep = fencing_engine.run_fencing_qa(root, out_dir=out_dir)

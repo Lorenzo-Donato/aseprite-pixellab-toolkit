@@ -89,6 +89,10 @@ class TestChaosAndProportions(unittest.TestCase):
             self.assertIn("dwarf_craft_qa", rep["monkeys"])
             self.assertIn("pixel_craft_detail", rep["monkeys"])
             self.assertIn("blood_bleed_poison_qa", rep["monkeys"])
+            self.assertIn("hair_qa_strands", rep["monkeys"])
+            self.assertIn("cavalry_mounts_stables_qa", rep["monkeys"])
+            self.assertIn("weather_particles_qa", rep["monkeys"])
+            self.assertIn("environment_scenery_qa", rep["monkeys"])
             self.assertTrue((Path(td) / "chaos_monkeys_sheet.png").is_file())
             self.assertTrue(rep["monkeys"]["rig_morphology"]["passed"], rep["monkeys"]["rig_morphology"]["issues"])
             self.assertTrue(rep["monkeys"]["skin_contrast"]["passed"], rep["monkeys"]["skin_contrast"]["issues"])
@@ -102,6 +106,10 @@ class TestChaosAndProportions(unittest.TestCase):
             self.assertTrue(rep["monkeys"]["dwarf_craft_qa"]["passed"], rep["monkeys"]["dwarf_craft_qa"]["issues"])
             self.assertTrue(rep["monkeys"]["pixel_craft_detail"]["passed"], rep["monkeys"]["pixel_craft_detail"]["issues"])
             self.assertTrue(rep["monkeys"]["blood_bleed_poison_qa"]["passed"], rep["monkeys"]["blood_bleed_poison_qa"]["issues"])
+            self.assertTrue(rep["monkeys"]["hair_qa_strands"]["passed"], rep["monkeys"]["hair_qa_strands"]["issues"])
+            self.assertTrue(rep["monkeys"]["cavalry_mounts_stables_qa"]["passed"], rep["monkeys"]["cavalry_mounts_stables_qa"]["issues"])
+            self.assertTrue(rep["monkeys"]["weather_particles_qa"]["passed"], rep["monkeys"]["weather_particles_qa"]["issues"])
+            self.assertTrue(rep["monkeys"]["environment_scenery_qa"]["passed"], rep["monkeys"]["environment_scenery_qa"]["issues"])
 
 
 if __name__ == "__main__":

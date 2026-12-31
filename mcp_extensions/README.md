@@ -1,6 +1,6 @@
 # Extensões Stray Byte Studios para `aseprite-mcp`
 
-Módulos autorais criados sobre [`diivi/aseprite-mcp`](https://github.com/diivi/aseprite-mcp) (branch local `straybyte/anatomy-coherence` @ `52a51d2`, **`pytest`: `235 passed, 14 skipped, 0 failed`**).
+Módulos autorais criados sobre [`diivi/aseprite-mcp`](https://github.com/diivi/aseprite-mcp) (branch local `straybyte/anatomy-coherence` @ `6e225d9`).
 
 ## Módulos incluídos (`aseprite_mcp_tools/`)
 
@@ -14,6 +14,11 @@ Módulos autorais criados sobre [`diivi/aseprite-mcp`](https://github.com/diivi/
 | `lighting.py` | `apply_pixel_lighting`, `compose_battle_diorama` | Luzes coloridas, *rim highlight*, sombra projetada e dioramas com Bayer 4×4 |
 | `detail.py` | `analyze_pixel_craft_quality`, `refine_pixel_craft` | `craft_score` (0–100), contorno seletivo (`sel-out`), relevo 3 tons e limpeza segura de L-doubles |
 | `blood.py` | `generate_blood_fx`, `generate_ground_decal`, `audit_blood_fx` | 8 FX 16+ de sangue/sangramento/veneno, 4 decals 3/4, modo grayscale tintável e auditoria |
+| `hair.py` | `audit_hair_strip`, `enhance_hair_strands`, `generate_complex_hair` | Hair QA (0–100), reforço de fios/brilho anisotrópico e 10 cortes 3D em 8 direções |
+| `cavalry.py` | `generate_mount_rig_sheet`, `compose_mounted_rider`, `audit_mounted_sprite`, `generate_stable_prop` | Montarias e cavaleiros em 8 direções reais (`SE/SW ≠ NE/NW`), espelho exato `NW/W/SW` e props de estábulo |
+| `weather.py` | `generate_weather_particle_strip`, `generate_lightning_event`, `generate_weather_tile_overlay`, `compose_weather_scene`, `audit_weather_fx` | 10 partículas climáticas, 4 variantes de raio × 3 paletas, 5 overlays toroidais loop-exatos e neblina Bayer 4×4 |
+| `environment.py` | `generate_tree_sprite`, `generate_crop_sprite`, `generate_produce_icon`, `generate_mountain_structure`, `audit_environment_asset` | 7 árvores (+ variante colhida), 8 lavouras × 4 estágios, 15 ícones `28×28` e 5 montanhas (3 entráveis multi-box) |
+| `guide.py` | `animation_workflow_guide` | Guia contextual atualizado com todos os casos (`hair`, `cavalry`, `weather`, `environment_assets`, etc.) |
 
 ## Como instalar sobre `diivi/aseprite-mcp`
 
@@ -30,10 +35,14 @@ from . import customization
 from . import lighting
 from . import detail
 from . import blood
+from . import hair
+from . import cavalry
+from . import weather
+from . import environment
 ```
 
 4. Rode os testes:
 
 ```powershell
-uv run pytest tests/test_anatomy.py tests/test_vfx.py tests/test_fencing.py tests/test_animatic.py tests/test_customization.py tests/test_lighting.py tests/test_detail.py tests/test_blood.py
+uv run pytest tests/test_anatomy.py tests/test_vfx.py tests/test_fencing.py tests/test_animatic.py tests/test_customization.py tests/test_lighting.py tests/test_detail.py tests/test_blood.py tests/test_hair.py tests/test_cavalry.py tests/test_weather.py tests/test_environment.py
 ```

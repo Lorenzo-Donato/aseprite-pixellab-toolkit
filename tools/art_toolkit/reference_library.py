@@ -200,6 +200,22 @@ CATEGORY_SPECS: list[dict] = [
             "Nordic mythology dwarf smith engraving",
         ],
     },
+    {
+        "name": "cavalry_equestrian",
+        "target": 6,
+        "categories": [
+            "Category:Horse_gaits",
+            "Category:Knights_on_horseback",
+            "Category:Stables_in_art",
+            "Category:Ostriches_in_art",
+            "Category:Horse_anatomy",
+        ],
+        "queries": [
+            "Muybridge horse gallop",
+            "knight on horseback engraving",
+            "ostrich running illustration",
+        ],
+    },
 ]
 
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -830,6 +846,93 @@ def fetch_dwarf_refs(root: Path, per_category_cap: int = 6, delay_s: float = 0.8
                 "bytes": nbytes,
                 "sha256": sha,
                 "tags": [cat, "folklore", "dwarf", info["mime"]],
+            })
+        counts[cat] = got
+
+    out_cat = {
+        "source": "Wikimedia Commons (public domain / open license only)",
+        "total_plates": len(entries),
+        "category_counts": counts,
+        "entries": entries,
+    }
+    cat_path.write_text(json.dumps(out_cat, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return out_cat
+
+
+def fetch_cavalry_refs(root: Path, per_category_cap: int = 6, delay_s: float = 0.8) -> dict:
+    """Append open-license Wikimedia Commons plates for horse gaits, cavalry, stables & ratite birds."""
+    from PIL import Image
+
+    ref_root = root / "art_src/references"
+    cat_path = ref_root / "catalog.json"
+    existing = json.loads(cat_path.read_text(encoding="utf-8")) if cat_path.is_file() else {"entries": [], "category_counts": {}}
+    entries: list[dict] = list(existing.get("entries", []))
+    counts: dict[str, int] = dict(existing.get("category_counts", {}))
+    seen = {e["title"] for e in entries}
+
+    cat = "cavalry_equestrian"
+    specs = {s["name"]: s for s in CATEGORY_SPECS}
+    spec = specs[cat]
+    cat_dir = ref_root / cat
+    cat_dir.mkdir(parents=True, exist_ok=True)
+    got = counts.get(cat, 0)
+    if got < per_category_cap:
+        candidates: list[str] = []
+        for wcat in spec["categories"]:
+            try:
+                candidates.extend(_fetch_category_members(wcat, limit=18))
+                time.sleep(delay_s)
+            except Exception:
+                pass
+        uniq: list[str] = []
+        for t in candidates:
+            tl = t.lower()
+            if t in seen or t in uniq:
+                continue
+            if any(b in tl for b in ("signature", "title_page", "cover", "logo", "icon", "flag", "stamp", "coin", "map", "chart", "grave", "statue")):
+                continue
+            if any(tl.endswith(ext) for ext in (".jpg", ".jpeg", ".png")):
+                uniq.append(t)
+        infos = _fetch_image_infos(uniq[:45], thumb_width=800)
+        for info in infos:
+            if got >= per_category_cap:
+                break
+            url = info["thumb_url"]
+            ext = ".png" if ".png" in url.lower().split("?")[0] else ".jpg"
+            dest = cat_dir / _safe_slug(info["title"], got + 1, ext)
+            if dest.exists() and dest.stat().st_size > 512:
+                ok, nbytes, sha = True, dest.stat().st_size, hashlib.sha256(dest.read_bytes()).hexdigest()
+            else:
+                ok, nbytes, sha = _download(url, dest)
+                time.sleep(delay_s)
+            if not ok:
+                continue
+            try:
+                with Image.open(dest) as im:
+                    w, h = im.size
+                    if min(w, h) < 160:
+                        dest.unlink(missing_ok=True)
+                        continue
+            except Exception:
+                dest.unlink(missing_ok=True)
+                continue
+            seen.add(info["title"])
+            got += 1
+            entries.append({
+                "id": f"CAV-{got:02d}",
+                "category": cat,
+                "title": info["title"],
+                "author": info["author"],
+                "date": info["date"],
+                "license": info["license"],
+                "description_url": info["description_url"],
+                "thumb_url": url,
+                "local_path": str(dest.relative_to(root)).replace("\\", "/"),
+                "width": w,
+                "height": h,
+                "bytes": nbytes,
+                "sha256": sha,
+                "tags": [cat, "cavalry", "equestrian", info["mime"]],
             })
         counts[cat] = got
 

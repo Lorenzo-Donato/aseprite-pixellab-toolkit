@@ -1237,6 +1237,374 @@ asyncio.run(main())
     return {"passed": len(issues) == 0, "checks": checks, "actor_blood_colors": len(colors), "mcp_summary": mcp_summary, "issues": issues}
 
 
+def _monkey_hair_qa_strands(root: Path, rng: random.Random) -> dict:
+    """Monkey 15: Verify 12 revisited multi-strand hairs + probe aseprite-mcp hair.py (audit, enhance, 3D complex + fault injection)."""
+    from . import customization_engine as ce
+
+    issues: list[str] = []
+    checks = 0
+    seen = set()
+    for hid in ce.NEW_HAIRS:
+        im = ce.generate_hair_or_cap(hid)
+        checks += 1
+        if im.size != (448, 56) or not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+            issues.append(f"{hid}: bad size/alpha")
+        if not hid.startswith("fungo_cab_"):
+            px = im.load()
+            for y in range(56):
+                for x in range(448):
+                    r, g, b, a = px[x, y]
+                    if a > 0 and not (r == g == b):
+                        issues.append(f"{hid}: non-gray ({r},{g},{b}) at ({x},{y})")
+                        break
+                else:
+                    continue
+                break
+        seen.add(im.tobytes())
+    if len(seen) != len(ce.NEW_HAIRS):
+        issues.append(f"Duplicate revisited hairs ({len(seen)}/{len(ce.NEW_HAIRS)})")
+
+    if not (MCP_DIR.is_dir() and UV_EXE.is_file()):
+        return {"passed": False, "checks": checks + 1, "issues": ["aseprite-mcp or uv.exe not found"]}
+
+    probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image, ImageDraw
+from aseprite_mcp.tools import hair
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        ok_c = 0
+        for sid in ("cab_tranca_coroa", "cab_valquiria", "cab_cacheados_volumosos"):
+            r = json.loads(await hair.generate_complex_hair(str(p / f"{sid}.png"), style_id=sid, overwrite=True))
+            if r["valid"] and r["hair_score"] >= 65.0:
+                ok_c += 1
+        bad = Image.new("RGBA", (448, 56), (0, 0, 0, 0))
+        d = ImageDraw.Draw(bad)
+        for i in range(8):
+            ox = i * 56
+            rx = 10 if i in (0, 4) else 8
+            d.ellipse([ox + 28 - rx, 12, ox + 28 + rx, 32], fill=(128, 128, 128, 255), outline=(30, 30, 30, 255))
+            bad.putpixel((ox + 10, 10), (140, 140, 140, 255))
+        bp = p / "bad.png"; bad.save(bp)
+        fa = json.loads(await hair.audit_hair_strip(str(bp)))
+        enh = json.loads(await hair.enhance_hair_strands(str(bp), str(p / "enh.png"), overwrite=True))
+        print(json.dumps({
+            "complex_ok": ok_c,
+            "fault_caught": (not fa["valid"]) and "flat_helmet_blob" in fa["weirdness_flags"] and "detached_floating_specks" in fa["weirdness_flags"],
+            "enhanced": enh["after_score"] > enh["before_score"] and enh["after_metrics"]["detached_specks"] == 0,
+            "before": enh["before_score"],
+            "after": enh["after_score"],
+        }))
+
+asyncio.run(main())
+"""
+    proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=90)
+    checks += 5
+    mcp_summary: dict = {}
+    if proc.returncode == 0 and proc.stdout.strip():
+        mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+        ok = mcp_summary.get("complex_ok") == 3 and bool(mcp_summary.get("fault_caught")) and bool(mcp_summary.get("enhanced"))
+        if not ok:
+            issues.append(f"hair.py MCP probe failed: {mcp_summary}")
+    else:
+        issues.append(f"hair.py probe crashed: {proc.stderr[-300:]}")
+    return {"passed": len(issues) == 0, "checks": checks, "mcp_summary": mcp_summary, "issues": issues}
+
+
+def _monkey_cavalry_mounts_stables_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 16: Fuzz aseprite-mcp cavalry.py (3 mount types, multi-species pelvis fit, 5 stable props & fault injection)."""
+    if not (MCP_DIR.is_dir() and UV_EXE.is_file()):
+        return {"passed": False, "checks": 1, "issues": ["aseprite-mcp or uv.exe not found"]}
+
+    probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import cavalry
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        m_ok = 0
+        for mt in ("warhorse", "mountain_pony", "strider_avian"):
+            r = json.loads(await cavalry.generate_mount_rig_sheet(str(p / f"{mt}.png"), mount_type=mt, gait="gallop", frames=4, directions=8, overwrite=True))
+            miou = r["audit"]["metrics"].get("mirror_iou", {})
+            if r["ok"] and r["audit"]["valid"] and r["audit"]["metrics"].get("diag_se_ne_delta", 0) >= 0.10 and all(v >= 0.90 for v in miou.values()):
+                m_ok += 1
+        drops = {}
+        r_ok = 0
+        for sp, mt in (("elfo", "strider_avian"), ("dwarf_heroic_m", "mountain_pony"), ("halfling", "strider_avian")):
+            r = json.loads(await cavalry.compose_mounted_rider(str(p / f"{sp}.png"), mount_type=mt, species=sp, frames=4, directions=8, overwrite=True))
+            if r["ok"] and r["audit"]["valid"]:
+                r_ok += 1
+                drops[sp] = r["fit_report"]["stirrup_drop_px"]
+        p_ok = 0
+        for pt in cavalry.STABLE_PROPS:
+            r = json.loads(await cavalry.generate_stable_prop(str(p / f"{pt}.png"), prop_type=pt, overwrite=True))
+            if r["ok"] and r["unique_colors"] <= 32:
+                p_ok += 1
+        ase = p / "rider.aseprite"
+        r_ase = json.loads(await cavalry.compose_mounted_rider(str(ase), mount_type="warhorse", species="humano", frames=2, overwrite=True))
+        # Fault injection
+        good = p / "warhorse.png"
+        with Image.open(good) as raw:
+            bad = raw.convert("RGBA")
+        bad.putpixel((20, 20), (255, 0, 0, 128))
+        bad.putpixel((0, 10), (255, 255, 255, 255))
+        bad_p = p / "bad.png"; bad.save(bad_p)
+        fa = json.loads(await cavalry.audit_mounted_sprite(str(bad_p), cell_width=112, cell_height=96, directions=8, frames=4))
+        print(json.dumps({
+            "mounts_ok": m_ok,
+            "riders_ok": r_ok,
+            "props_ok": p_ok,
+            "stirrup_order_ok": drops.get("elfo", 0) > drops.get("halfling", 99) and drops.get("elfo", 0) > drops.get("dwarf_heroic_m", 99),
+            "ase_ok": bool(r_ase["ok"]) and ase.is_file(),
+            "fault_caught": (not fa["valid"]) and any("half_alpha" in x for x in fa["issues"]),
+        }))
+
+asyncio.run(main())
+"""
+    proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=120)
+    issues: list[str] = []
+    mcp_summary: dict = {}
+    if proc.returncode == 0 and proc.stdout.strip():
+        mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+        ok = (
+            mcp_summary.get("mounts_ok") == 3
+            and mcp_summary.get("riders_ok") == 3
+            and mcp_summary.get("props_ok") == 5
+            and bool(mcp_summary.get("stirrup_order_ok"))
+            and bool(mcp_summary.get("ase_ok"))
+            and bool(mcp_summary.get("fault_caught"))
+        )
+        if not ok:
+            issues.append(f"cavalry.py MCP probe failed: {mcp_summary}")
+    else:
+        issues.append(f"cavalry.py probe crashed: {proc.stderr[-300:]}")
+    return {"passed": len(issues) == 0, "checks": 14, "mcp_summary": mcp_summary, "issues": issues}
+
+
+def _monkey_weather_particles_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 17: Fuzz aseprite-mcp weather.py (10 particles, 4 lightning variants, 5 tileable overlays, fault injection & live assets/weather)."""
+    if not (MCP_DIR.is_dir() and UV_EXE.is_file()):
+        return {"passed": False, "checks": 1, "issues": ["aseprite-mcp or uv.exe not found"]}
+
+    issues: list[str] = []
+    checks = 0
+    probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import weather
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        pt_ok = 0
+        for wt in weather.WEATHER_PARTICLE_TYPES:
+            out = p / f"{wt}.png"
+            r = json.loads(await weather.generate_weather_particle_strip(str(out), weather_type=wt, width=32, height=32, frames=6, overwrite=True))
+            aud = json.loads(await weather.audit_weather_fx(str(out), expected_frames=6, cell_width=32, cell_height=32, max_colors=16))
+            if r["ok"] and aud["valid"]:
+                pt_ok += 1
+        lt_ok = 0
+        for var in weather.LIGHTNING_VARIANTS:
+            w, h, n = (64, 48, 6) if var == "ground_scorch" else ((96, 64, 6) if var == "sheet_flash_arc" else (64, 128, 8))
+            out = p / f"{var}.png"
+            r = json.loads(await weather.generate_lightning_event(str(out), variant=var, width=w, height=h, frames=n, overwrite=True))
+            aud = json.loads(await weather.audit_weather_fx(str(out), expected_frames=n, cell_width=w, cell_height=h, allow_top_entry=var in ("sky_strike", "fork_bolt"), max_colors=24))
+            if r["ok"] and aud["valid"]:
+                lt_ok += 1
+        ov_ok = 0
+        for ov in weather.WEATHER_OVERLAY_TYPES:
+            out = p / f"{ov}.png"
+            r = json.loads(await weather.generate_weather_tile_overlay(str(out), weather_type=ov, width=64, height=64, frames=6, overwrite=True))
+            aud = json.loads(await weather.audit_weather_fx(str(out), expected_frames=6, cell_width=64, cell_height=64, check_tileable=True, check_loop=True, max_colors=16))
+            if r["ok"] and aud["valid"]:
+                ov_ok += 1
+        ase = p / "wx.aseprite"
+        ra = json.loads(await weather.generate_lightning_event(str(ase), variant="sky_strike", frames=4, overwrite=True))
+        # Fault injection: half-alpha + edge bleed + vanished last frame
+        good = p / "snow_flake.png"
+        with Image.open(good) as raw:
+            bad = raw.convert("RGBA")
+        bad.putpixel((8, 8), (220, 240, 255, 128))
+        bad.putpixel((0, 8), (255, 255, 255, 255))
+        for y in range(32):
+            for x in range(32 * 5, 32 * 6):
+                bad.putpixel((x, y), (0, 0, 0, 0))
+        bad_p = p / "bad.png"
+        bad.save(bad_p)
+        fa = json.loads(await weather.audit_weather_fx(str(bad_p), expected_frames=6, cell_width=32, cell_height=32, check_loop=True))
+        print(json.dumps({
+            "particles_ok": pt_ok,
+            "lightning_ok": lt_ok,
+            "overlays_ok": ov_ok,
+            "ase_ok": bool(ra["ok"]) and ase.is_file(),
+            "fault_caught": (not fa["valid"]) and fa["half_alpha_pixels"] >= 1 and 1 in fa["edge_bleed_frames"] and any("Loop discontinuity" in x for x in fa["issues"]),
+        }))
+
+asyncio.run(main())
+"""
+    proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=120)
+    checks += 21
+    mcp_summary: dict = {}
+    if proc.returncode == 0 and proc.stdout.strip():
+        mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+        ok = (
+            mcp_summary.get("particles_ok") == 10
+            and mcp_summary.get("lightning_ok") == 4
+            and mcp_summary.get("overlays_ok") == 5
+            and bool(mcp_summary.get("ase_ok"))
+            and bool(mcp_summary.get("fault_caught"))
+        )
+        if not ok:
+            issues.append(f"weather.py MCP probe failed: {mcp_summary}")
+    else:
+        issues.append(f"weather.py probe crashed: {proc.stderr[-300:]}")
+
+    # Validate data/weather.json & live exported assets/weather/*.png
+    from . import weather_engine as we
+    pack_dir = root / "art_src/aseprite/weather_pack"
+    if pack_dir.is_dir():
+        j_issues = we.validate_weather_json(root, pack_dir)
+        checks += 1
+        issues.extend(j_issues)
+    wx_dir = root / "assets/weather"
+    if wx_dir.is_dir():
+        from PIL import Image
+        pngs = sorted(wx_dir.glob("*.png"))
+        checks += max(1, len(pngs))
+        if len(pngs) < 20:
+            issues.append(f"Expected 20 exported assets in assets/weather/, found {len(pngs)}")
+        for fp in pngs:
+            with Image.open(fp) as raw:
+                im = raw.convert("RGBA")
+            if not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+                issues.append(f"assets/weather/{fp.name} contains semi-transparent pixels")
+    return {"passed": len(issues) == 0, "checks": checks, "mcp_summary": mcp_summary, "issues": issues}
+
+
+def _monkey_environment_scenery_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 18: Fuzz aseprite-mcp environment.py (trees, crops, 15 produce icons, enterable mountains & live exports)."""
+    if not (MCP_DIR.is_dir() and UV_EXE.is_file()):
+        return {"passed": False, "checks": 1, "issues": ["aseprite-mcp or uv.exe not found"]}
+
+    issues: list[str] = []
+    checks = 0
+    probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import environment
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        t_ok = 0
+        for tt in environment.TREE_TYPES:
+            out = p / f"{tt}.png"
+            r = json.loads(await environment.generate_tree_sprite(str(out), tree_type=tt, overwrite=True))
+            aud = json.loads(await environment.audit_environment_asset(str(out), max_colors=36))
+            if r["ok"] and aud["valid"]:
+                t_ok += 1
+        c_ok = 0
+        for ct in environment.CROP_TYPES:
+            out = p / f"{ct}.png"
+            r = json.loads(await environment.generate_crop_sprite(str(out), crop_type=ct, stage="ripe", overwrite=True))
+            aud = json.loads(await environment.audit_environment_asset(str(out), max_colors=36))
+            if r["ok"] and aud["valid"]:
+                c_ok += 1
+        i_ok = 0
+        for it in environment.PRODUCE_ITEMS:
+            out = p / f"{it}.png"
+            r = json.loads(await environment.generate_produce_icon(str(out), item_type=it, size=28, overwrite=True))
+            aud = json.loads(await environment.audit_environment_asset(str(out), category="icon", max_colors=16))
+            if r["ok"] and aud["valid"]:
+                i_ok += 1
+        m_ok = 0
+        for mt in environment.MOUNTAIN_TYPES:
+            w, h = (128, 96) if mt == "cliff_outcrop" else (240, 196)
+            out = p / f"{mt}.png"
+            r = json.loads(await environment.generate_mountain_structure(str(out), mountain_type=mt, width=w, height=h, overwrite=True))
+            ent = mt in ("cavern_mountain", "mine_mountain", "taltaria_cavern")
+            aud = json.loads(await environment.audit_environment_asset(str(out), max_colors=36, check_portal_opening=ent, collision_boxes=r.get("boxes") if ent else None))
+            if r["ok"] and aud["valid"]:
+                m_ok += 1
+        ase = p / "cav.aseprite"
+        ra = json.loads(await environment.generate_mountain_structure(str(ase), mountain_type="cavern_mountain", overwrite=True))
+        # Fault injection: orphan + cyan + half-alpha + blocked corridor
+        with Image.open(p / "cavern_mountain.png") as raw:
+            bad = raw.convert("RGBA")
+        bad.putpixel((1, 1), (200, 200, 200, 255))
+        bad.putpixel((120, 40), (10, 220, 220, 255))
+        bad.putpixel((122, 40), (200, 200, 200, 128))
+        bad_p = p / "bad.png"
+        bad.save(bad_p)
+        fa = json.loads(await environment.audit_environment_asset(str(bad_p), check_portal_opening=True, collision_boxes=[[-20, -40, 40, 40]]))
+        print(json.dumps({
+            "trees_ok": t_ok,
+            "crops_ok": c_ok,
+            "icons_ok": i_ok,
+            "mountains_ok": m_ok,
+            "ase_ok": bool(ra["ok"]) and ase.is_file(),
+            "fault_caught": (not fa["valid"]) and fa["orphan_pixels"] >= 1 and fa["cyan_pixels"] >= 1 and fa["half_alpha_pixels"] >= 1 and fa["corridor_clear"] is False,
+        }))
+
+asyncio.run(main())
+"""
+    proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=180)
+    checks += 37
+    mcp_summary: dict = {}
+    if proc.returncode == 0 and proc.stdout.strip():
+        mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+        ok = (
+            mcp_summary.get("trees_ok") == 7
+            and mcp_summary.get("crops_ok") == 8
+            and mcp_summary.get("icons_ok") == 15
+            and mcp_summary.get("mountains_ok") == 5
+            and bool(mcp_summary.get("ase_ok"))
+            and bool(mcp_summary.get("fault_caught"))
+        )
+        if not ok:
+            issues.append(f"environment.py MCP probe failed: {mcp_summary}")
+    else:
+        issues.append(f"environment.py probe crashed: {proc.stderr[-300:]}")
+
+    from . import environment_engine as ee
+    pack_dir = root / "art_src/aseprite/environment_pack"
+    if pack_dir.is_dir():
+        j_issues = ee.validate_environment_json(root, pack_dir)
+        checks += 1
+        issues.extend(j_issues)
+        from PIL import Image
+        for spec in ee.TREE_SPECS + ee.CROP_SPECS + ee.MOUNTAIN_SPECS:
+            stem = spec[0]
+            fp = root / "assets/objects" / f"{stem}.png"
+            checks += 1
+            if not fp.is_file():
+                issues.append(f"Missing exported assets/objects/{stem}.png")
+            else:
+                with Image.open(fp) as raw:
+                    im = raw.convert("RGBA")
+                if not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+                    issues.append(f"assets/objects/{stem}.png has semi-transparent pixels")
+        for stem, _it in ee.PRODUCE_SPECS:
+            fp = root / "assets/icons/food" / f"{stem}.png"
+            checks += 1
+            if not fp.is_file():
+                issues.append(f"Missing exported assets/icons/food/{stem}.png")
+            else:
+                with Image.open(fp) as raw:
+                    im = raw.convert("RGBA")
+                if im.size != (28, 28):
+                    issues.append(f"assets/icons/food/{stem}.png size {im.size} != (28, 28)")
+    return {"passed": len(issues) == 0, "checks": checks, "mcp_summary": mcp_summary, "issues": issues}
+
+
 def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: int = 120) -> dict:
     rng = random.Random(seed)
     out = out_dir or (root / "docs/art_reports")
@@ -1256,6 +1624,10 @@ def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: i
     m12 = _monkey_dwarf_craft_qa(root, rng)
     m13 = _monkey_pixel_craft_detail(root, rng)
     m14 = _monkey_blood_bleed_poison_qa(root, rng)
+    m15 = _monkey_hair_qa_strands(root, rng)
+    m16 = _monkey_cavalry_mounts_stables_qa(root, rng)
+    m17 = _monkey_weather_particles_qa(root, rng)
+    m18 = _monkey_environment_scenery_qa(root, rng)
 
     comp_samples = m2.pop("_samples", [])
     ref_studies = m4.pop("_studies", [])
@@ -1276,6 +1648,10 @@ def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: i
         "dwarf_craft_qa": m12,
         "pixel_craft_detail": m13,
         "blood_bleed_poison_qa": m14,
+        "hair_qa_strands": m15,
+        "cavalry_mounts_stables_qa": m16,
+        "weather_particles_qa": m17,
+        "environment_scenery_qa": m18,
     }
     all_passed = all(m["passed"] for m in monkeys.values())
     json_path = out / "chaos_report.json"
