@@ -20,7 +20,7 @@ class TestEnvironmentEngine(unittest.TestCase):
         if env_p.is_file():
             env_d = json.loads(env_p.read_text(encoding="utf-8"))
             self.assertEqual(len(env_d["produce"]), 15)
-            self.assertEqual(len(env_d["enterable_mountains"]), 3)
+            self.assertGreaterEqual(len(env_d["enterable_mountains"]), 4)
 
     def test_all_36_assets_and_reports_exist(self) -> None:
         pack = ROOT / "art_src/aseprite/environment_pack"

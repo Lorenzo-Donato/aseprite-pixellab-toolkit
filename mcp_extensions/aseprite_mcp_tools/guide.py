@@ -124,7 +124,15 @@ async def animation_workflow_guide(use_case: str = "character") -> str:
             "Keep object sprites <= 36 unique colors and 28x28 produce icons <= 16 colors with >= 1px transparent border margin.",
             "Avoid stray cyan outside mana objects: tint mountain snow with blue-biased slate-white ramps (#8FA2C2..#F6F9FD).",
             "For enterable mountains, carve a dark arched/fissured mouth (>= 50% dark pixels) and supply 3 collision boxes (left, right, back) leaving the central corridor clear.",
-            "Use generate_tree_sprite, generate_crop_sprite, generate_produce_icon, generate_mountain_structure, and audit_environment_asset.",
+            "Use generate_tree_sprite, generate_crop_sprite, generate_produce_icon, generate_mountain_structure, generate_landmark_structure, and audit_environment_asset.",
+        ]
+    elif use_case == "nitpick":
+        bullets = [
+            "Always run nitpick_refine_loop with an explicit max_colors palette budget (32-36 objects, 16 icons) so selective outlining never bloats unique colors.",
+            "Use quantized selective hue-shifted outlining (<= 6 shared dark-tinted buckets) to lift sel_out_ratio from 0.00 to >= 0.55 cleanly.",
+            "Remove 8-neighbor silhouette orphans and neutralize stray non-mana cyan unless allow_cyan=True.",
+            "Pass cell_width/cell_height on multi-frame or 8-direction sheets so cells never bleed across boundaries.",
+            "Rollback guard accepts refinement passes only when craft_score improves or a hard defect (half-alpha, orphan, cyan, color bloat) is fixed.",
         ]
     elif use_case == "pixel_craft":
         bullets = [

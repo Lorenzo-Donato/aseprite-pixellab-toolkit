@@ -1,6 +1,6 @@
 # Stray Byte Studios | Aseprite & PixelLab Toolkit
 
-Toolkit de engenharia de pixel art, animação, anatomia, iluminação, VFX, combate, cabelo, cavalaria, clima e cenário da **Stray Byte Studios** (atualizado de Alikhann `antigravity/art-toolkit-chaos` @ `1dee64d` + extensões `aseprite-mcp` @ `6e225d9`).
+Toolkit de engenharia de pixel art, animação, anatomia, iluminação, VFX, combate, cabelo, cavalaria, clima, cenário e refinamento *nitpick* da **Stray Byte Studios** (atualizado de Alikhann `antigravity/art-toolkit-chaos` @ `afa4f27` + extensões `aseprite-mcp` @ `9feb38a`).
 
 > Os executáveis externos (Aseprite CLI, Blender 5.3, `uv`), credenciais PixelLab e assets/dados do jogo (`assets/`, `art_src/`, `data/`, `builds/`) ficam fora deste repositório.
 
@@ -16,9 +16,10 @@ Toolkit de engenharia de pixel art, animação, anatomia, iluminação, VFX, com
 - **Blood, Bleed & Poison Engine 16+:** `blood_engine.py` (8 FX de sangue/sangramento/veneno, 2 masters grayscale tintáveis, 4 decals de piso 3/4, showcase e GIF animado).
 - **Hair QA & 3D Multi-Strand Hair Engine:** `hair_engine.py` (revisão de cabelos existentes + 10 cortes complexos 3D com volume direcional, fios e brilho anisotrópico em 8 direções).
 - **Cavalry, Mounts & Stables (8 direções reais):** `cavalry_engine.py` (6 montarias incluindo `strider_avian` `PROTOTYPE`, 5 cavaleiros multi-espécie ancorados pela pelve, 5 props de estábulo, projeção `SE/SW ≠ NE/NW`, espelho exato `NW/W/SW` e GIF 360°).
-- **Weather, Particles & Lightning Engine:** `weather_engine.py` (10 partículas ambientais, 5 eventos de raio em 3 fases com telégrafo, 5 overlays toroidais e loop-exatos, neblina Bayer 4×4, showcase de 6 biomas e GIF animado).
+- **Weather, Particles & Lightning Engine:** `weather_engine.py` (10 partículas ambientais com **neve fofa multi-escala & nevasca em pó Bayer 4×4 sem riscos de granizo**, 5 eventos de raio em 3 fases com telégrafo, 5 overlays toroidais e loop-exatos, showcase de 6 biomas com relevo de neve orgânico em Grapia e GIF animado).
 - **Environment, Flora, Crops, Produce & Enterable Mountains:** `environment_engine.py` (8 árvores de pomar/bioma, 8 lavouras e cestas, 15 ícones `28×28` de frutas/legumes/alimentos e 5 montanhas/escarpas incluindo 3 cavernas/minas entráveis multi-box com corredor caminhável).
-- **18 Macaquinhos do Caos (`chaos_monkey.py`):** `rig_morphology`, `equipment_composition`, `skin_contrast`, `reference_pipeline`, `aseprite_engine`, `vfx_particles`, `fencing_qa`, `animatic_engine`, `combat_physics`, `customization_qa`, `chaos_arena_lighting`, `dwarf_craft_qa`, `pixel_craft_detail`, `blood_bleed_poison_qa`, `hair_qa_strands`, `cavalry_mounts_stables_qa`, `weather_particles_qa`, `environment_scenery_qa`.
+- **Nitpick Engine v2 & 4 Hero Landmarks:** `nitpick_refinement_engine.py` (loop automatizado de diagnóstico → refinamento quantizado `sel-out` → limpeza de órfãos/ciano → aprovação, 4 marcos heroicos: `arvore_cerejeira_zarvia`, `forja_ana`, `barraca_colheita`, `portal_ruina_montanha`, e showcase cross-engine com GIF épico).
+- **19 Macaquinhos do Caos (`chaos_monkey.py`):** `rig_morphology`, `equipment_composition`, `skin_contrast`, `reference_pipeline`, `aseprite_engine`, `vfx_particles`, `fencing_qa`, `animatic_engine`, `combat_physics`, `customization_qa`, `chaos_arena_lighting`, `dwarf_craft_qa`, `pixel_craft_detail`, `blood_bleed_poison_qa`, `hair_qa_strands`, `cavalry_mounts_stables_qa`, `weather_particles_qa`, `environment_scenery_qa`, `nitpick_feedback_loop_qa`.
 - **Rig & PixelLab:** `tools/rig/rig.py`, `tools/pixellab/pl.py`, `tools/pixellab/anim.py`.
 
 ## Extensões `aseprite-mcp` (`mcp_extensions/`)
@@ -38,6 +39,7 @@ Inclui os **12 módulos autorais** desenvolvidos sobre `diivi/aseprite-mcp` (`an
 - [`docs/CAVALRY_STABLES_BIBLE.md`](docs/CAVALRY_STABLES_BIBLE.md)
 - [`docs/WEATHER_PARTICLES_BIBLE.md`](docs/WEATHER_PARTICLES_BIBLE.md)
 - [`docs/ENVIRONMENT_SCENERY_BIBLE.md`](docs/ENVIRONMENT_SCENERY_BIBLE.md)
+- [`docs/NITPICK_REFINEMENT_BIBLE.md`](docs/NITPICK_REFINEMENT_BIBLE.md)
 
 ## Comandos Principais
 
@@ -58,6 +60,7 @@ python -m tools.art_toolkit weather-qa
 python -m tools.art_toolkit weather-export
 python -m tools.art_toolkit environment-qa
 python -m tools.art_toolkit environment-export
+python -m tools.art_toolkit nitpick-qa
 python -m tools.art_toolkit customization-export assets/characters/head
 ```
 

@@ -122,3 +122,27 @@ def test_fault_injection_and_guide() -> None:
     txt = asyncio.run(guide.animation_workflow_guide("environment_assets"))
     assert "generate_mountain_structure" in txt
     assert "audit_environment_asset" in txt
+
+
+def test_all_four_hero_landmarks_and_ruin_portal() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        for lm in environment.LANDMARK_TYPES:
+            out = p / f"{lm}.png"
+            r = json.loads(asyncio.run(environment.generate_landmark_structure(str(out), landmark_type=lm, overwrite=True)))
+            assert r["ok"] is True, (lm, r)
+            is_portal = lm == "ruin_mountain_portal"
+            aud = json.loads(asyncio.run(environment.audit_environment_asset(
+                str(out),
+                max_colors=36,
+                check_portal_opening=is_portal,
+                collision_boxes=r.get("boxes") if is_portal else None,
+            )))
+            assert aud["valid"] is True, (lm, aud["issues"])
+            if is_portal:
+                assert aud["portal_dark_ratio"] >= 0.50
+                assert aud["corridor_clear"] is True
+
+        ase = p / "forge.aseprite"
+        ra = json.loads(asyncio.run(environment.generate_landmark_structure(str(ase), landmark_type="dwarf_forge", overwrite=True)))
+        assert ra["ok"] is True and ase.is_file() and ase.stat().st_size > 100

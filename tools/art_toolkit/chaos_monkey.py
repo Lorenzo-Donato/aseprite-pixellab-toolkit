@@ -1605,6 +1605,86 @@ asyncio.run(main())
     return {"passed": len(issues) == 0, "checks": checks, "mcp_summary": mcp_summary, "issues": issues}
 
 
+def _monkey_nitpick_feedback_loop_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 19: Fuzz detail.nitpick_refine_loop (palette clamp, sel-out lift, orphans, cyan) & 4 hero landmarks."""
+    if not (MCP_DIR.is_dir() and UV_EXE.is_file()):
+        return {"passed": False, "checks": 1, "issues": ["aseprite-mcp or uv.exe not found"]}
+
+    issues: list[str] = []
+    checks = 0
+    probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import detail, environment
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        # Bloated >90 color sprite + pure black outline + orphan + stray cyan + half-alpha
+        src = p / "bloated.png"
+        im = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+        for y in range(10, 38):
+            for x in range(12, 36):
+                if x in (12, 35) or y in (10, 37):
+                    im.putpixel((x, y), (0, 0, 0, 255))
+                else:
+                    im.putpixel((x, y), (100 + (x % 12) * 8, 80 + (y % 12) * 6, 70 + ((x + y) % 5) * 4, 255))
+        im.putpixel((2, 2), (200, 200, 200, 255))
+        im.putpixel((20, 20), (10, 220, 220, 255))
+        im.putpixel((22, 22), (180, 120, 90, 128))
+        im.save(src)
+        npk = json.loads(await detail.nitpick_refine_loop(str(src), str(p / "out.png"), max_colors=32, allow_cyan=False, overwrite=True))
+        lm_ok = 0
+        for lm in environment.LANDMARK_TYPES:
+            out = p / f"{lm}.png"
+            r = json.loads(await environment.generate_landmark_structure(str(out), landmark_type=lm, overwrite=True))
+            is_p = lm == "ruin_mountain_portal"
+            aud = json.loads(await environment.audit_environment_asset(str(out), max_colors=36, check_portal_opening=is_p, collision_boxes=r.get("boxes") if is_p else None))
+            if r["ok"] and aud["valid"]:
+                lm_ok += 1
+        print(json.dumps({
+            "npk_valid": bool(npk["valid"]),
+            "clamped": npk["before_colors"] > 90 and npk["after_colors"] <= 32,
+            "score_up": npk["after_score"] > npk["before_score"],
+            "clean": npk["silhouette_orphans"] == 0 and npk["cyan_pixels"] == 0,
+            "landmarks_ok": lm_ok,
+        }))
+
+asyncio.run(main())
+"""
+    proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=180)
+    checks += 8
+    mcp_summary: dict = {}
+    if proc.returncode == 0 and proc.stdout.strip():
+        mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+        ok = (
+            bool(mcp_summary.get("npk_valid"))
+            and bool(mcp_summary.get("clamped"))
+            and bool(mcp_summary.get("score_up"))
+            and bool(mcp_summary.get("clean"))
+            and mcp_summary.get("landmarks_ok") == 4
+        )
+        if not ok:
+            issues.append(f"nitpick feedback probe failed: {mcp_summary}")
+    else:
+        issues.append(f"nitpick feedback probe crashed: {proc.stderr[-300:]}")
+
+    from . import nitpick_refinement_engine as nre
+    for stem, *_ in nre.LANDMARK_SPECS:
+        fp = root / "assets/objects" / f"{stem}.png"
+        checks += 1
+        if fp.is_file():
+            from PIL import Image
+            with Image.open(fp) as raw:
+                im = raw.convert("RGBA")
+            if not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+                issues.append(f"assets/objects/{stem}.png has semi-transparent pixels")
+        elif (root / "art_src/aseprite/nitpick_pack").is_dir():
+            issues.append(f"Missing exported landmark assets/objects/{stem}.png")
+    return {"passed": len(issues) == 0, "checks": checks, "mcp_summary": mcp_summary, "issues": issues}
+
+
 def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: int = 120) -> dict:
     rng = random.Random(seed)
     out = out_dir or (root / "docs/art_reports")
@@ -1628,6 +1708,7 @@ def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: i
     m16 = _monkey_cavalry_mounts_stables_qa(root, rng)
     m17 = _monkey_weather_particles_qa(root, rng)
     m18 = _monkey_environment_scenery_qa(root, rng)
+    m19 = _monkey_nitpick_feedback_loop_qa(root, rng)
 
     comp_samples = m2.pop("_samples", [])
     ref_studies = m4.pop("_studies", [])
@@ -1652,6 +1733,7 @@ def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: i
         "cavalry_mounts_stables_qa": m16,
         "weather_particles_qa": m17,
         "environment_scenery_qa": m18,
+        "nitpick_feedback_loop_qa": m19,
     }
     all_passed = all(m["passed"] for m in monkeys.values())
     json_path = out / "chaos_report.json"

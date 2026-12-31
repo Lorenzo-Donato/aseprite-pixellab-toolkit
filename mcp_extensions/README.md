@@ -1,6 +1,6 @@
 # Extensões Stray Byte Studios para `aseprite-mcp`
 
-Módulos autorais criados sobre [`diivi/aseprite-mcp`](https://github.com/diivi/aseprite-mcp) (branch local `straybyte/anatomy-coherence` @ `6e225d9`).
+Módulos autorais criados sobre [`diivi/aseprite-mcp`](https://github.com/diivi/aseprite-mcp) (branch local `straybyte/anatomy-coherence` @ `9feb38a`).
 
 ## Módulos incluídos (`aseprite_mcp_tools/`)
 
@@ -12,13 +12,13 @@ Módulos autorais criados sobre [`diivi/aseprite-mcp`](https://github.com/diivi/
 | `animatic.py` | `create_animatic_storyboard`, `pixelize_render_sequence`, `audit_animatic_film`, `export_cine_strip` | Storyboards, conversão Blender → pixel-perfect (Bayer 4×4 fixo) e exportação `CineScreen` |
 | `customization.py` | `audit_head_strip`, `pack_head_strip_to_aseprite` | Auditoria de tiras `448×56` (escala de cinza, simetria, alfa binário) e empacotamento `.aseprite` |
 | `lighting.py` | `apply_pixel_lighting`, `compose_battle_diorama` | Luzes coloridas, *rim highlight*, sombra projetada e dioramas com Bayer 4×4 |
-| `detail.py` | `analyze_pixel_craft_quality`, `refine_pixel_craft` | `craft_score` (0–100), contorno seletivo (`sel-out`), relevo 3 tons e limpeza segura de L-doubles |
+| `detail.py` | `analyze_pixel_craft_quality`, `refine_pixel_craft`, `nitpick_refine_loop` | `craft_score` (0–100), contorno seletivo quantizado (`sel-out`), orçamento de paleta, limpeza de órfãos/ciano e loop de refinamento |
 | `blood.py` | `generate_blood_fx`, `generate_ground_decal`, `audit_blood_fx` | 8 FX 16+ de sangue/sangramento/veneno, 4 decals 3/4, modo grayscale tintável e auditoria |
 | `hair.py` | `audit_hair_strip`, `enhance_hair_strands`, `generate_complex_hair` | Hair QA (0–100), reforço de fios/brilho anisotrópico e 10 cortes 3D em 8 direções |
 | `cavalry.py` | `generate_mount_rig_sheet`, `compose_mounted_rider`, `audit_mounted_sprite`, `generate_stable_prop` | Montarias e cavaleiros em 8 direções reais (`SE/SW ≠ NE/NW`), espelho exato `NW/W/SW` e props de estábulo |
-| `weather.py` | `generate_weather_particle_strip`, `generate_lightning_event`, `generate_weather_tile_overlay`, `compose_weather_scene`, `audit_weather_fx` | 10 partículas climáticas, 4 variantes de raio × 3 paletas, 5 overlays toroidais loop-exatos e neblina Bayer 4×4 |
-| `environment.py` | `generate_tree_sprite`, `generate_crop_sprite`, `generate_produce_icon`, `generate_mountain_structure`, `audit_environment_asset` | 7 árvores (+ variante colhida), 8 lavouras × 4 estágios, 15 ícones `28×28` e 5 montanhas (3 entráveis multi-box) |
-| `guide.py` | `animation_workflow_guide` | Guia contextual atualizado com todos os casos (`hair`, `cavalry`, `weather`, `environment_assets`, etc.) |
+| `weather.py` | `generate_weather_particle_strip`, `generate_lightning_event`, `generate_weather_tile_overlay`, `compose_weather_scene`, `audit_weather_fx` | 10 partículas climáticas (neve fofa multi-escala + nevasca em pó Bayer 4×4), 4 variantes de raio × 3 paletas, 5 overlays toroidais loop-exatos e neblina Bayer 4×4 |
+| `environment.py` | `generate_tree_sprite`, `generate_crop_sprite`, `generate_produce_icon`, `generate_mountain_structure`, `generate_landmark_structure`, `audit_environment_asset` | 7 árvores (+ variante colhida), 8 lavouras × 4 estágios, 15 ícones `28×28`, 5 montanhas (3 entráveis multi-box) e 4 marcos heroicos (`zarvia_blossom_tree`, `dwarf_forge`, `harvest_market_stall`, `ruin_mountain_portal`) |
+| `guide.py` | `animation_workflow_guide` | Guia contextual atualizado com todos os casos (`hair`, `cavalry`, `weather`, `environment_assets`, `nitpick`, etc.) |
 
 ## Como instalar sobre `diivi/aseprite-mcp`
 

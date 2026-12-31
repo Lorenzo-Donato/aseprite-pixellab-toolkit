@@ -226,6 +226,21 @@ def main(argv: list[str] | None = None) -> int:
     elif cmd == "environment-export":
         from . import environment_engine
         print(json.dumps(environment_engine.export_environment_pack(root), ensure_ascii=False, indent=2))
+    elif cmd == "nitpick-qa":
+        from . import nitpick_refinement_engine
+        rep = nitpick_refinement_engine.run_nitpick_refinement(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "ok": rep["ok"],
+            "landmarks": rep["landmarks_count"],
+            "refined": rep["refined_count"],
+            "avg_before": rep["avg_before_score"],
+            "avg_after": rep["avg_after_score"],
+            "avg_delta": rep["avg_delta"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "nitpick-export":
+        from . import nitpick_refinement_engine
+        print(json.dumps(nitpick_refinement_engine.export_nitpick_pack(root), ensure_ascii=False, indent=2))
     elif cmd == "fencing-qa":
         from . import fencing_engine
         rep = fencing_engine.run_fencing_qa(root, out_dir=out_dir)

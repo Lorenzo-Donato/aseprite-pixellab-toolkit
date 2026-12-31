@@ -16,6 +16,7 @@ Produces:
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -295,6 +296,44 @@ def _load_pack_strip(pack_dir: Path, sub: str, stem: str) -> Image.Image:
         return raw.convert("RGBA")
 
 
+_BAYER_4X4 = (
+    (0, 8, 2, 10),
+    (12, 4, 14, 6),
+    (3, 11, 1, 9),
+    (15, 7, 13, 5),
+)
+
+
+def _paint_snow_drifts(canvas: Image.Image, w: int, h: int) -> None:
+    """Paint organic undulating snow blanket patches using warped wave fields + soft Bayer transitions."""
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    px = ov.load()
+    for y in range(h):
+        row = _BAYER_4X4[y % 4]
+        ny = y / max(1.0, float(h))
+        for x in range(w):
+            nx = x / max(1.0, float(w))
+            # Multi-octave organic snowbank contour (no hard oval stickers)
+            field = (
+                0.56
+                + 0.24 * math.sin(nx * math.tau * 1.3 + 0.7 * math.cos(ny * math.tau * 1.1))
+                + 0.18 * math.cos(ny * math.tau * 1.6 - 0.5 * math.sin(nx * math.tau * 2.1))
+                + 0.12 * math.sin((nx * 3.1 + ny * 2.3) * math.tau)
+                + 0.08 * math.cos((nx * 5.2 - ny * 4.1) * math.tau)
+            )
+            # Slightly thicker snowbank along bottom/edges framing the clearing
+            edge_bias = 0.16 * max(0.0, ny - 0.48) + 0.10 * (1.0 - math.sin(nx * math.pi))
+            v = field + edge_bias - 0.12
+            thr = (row[x % 4] + 0.5) / 16.0
+            if v > 0.78 + thr * 0.18:
+                px[x, y] = (232, 242, 252, 215)
+            elif v > 0.56 + thr * 0.22:
+                px[x, y] = (198, 216, 238, 195)
+            elif v > 0.36 + thr * 0.24:
+                px[x, y] = (162, 186, 216, 150)
+    canvas.alpha_composite(ov)
+
+
 def _compose_biome_panel(
     w: int,
     h: int,
@@ -303,6 +342,7 @@ def _compose_biome_panel(
     floors: dict[str, Path],
     strips: dict[str, Image.Image],
     actors: dict[str, Image.Image],
+    root: Path | None = None,
 ) -> Image.Image:
     p = Image.new("RGBA", (w, h), (24, 22, 32, 255))
     box = (0, 0, w, h)
@@ -323,12 +363,22 @@ def _compose_biome_panel(
 
     elif biome == "grapia_blizzard":
         _tile_floor(p, floors["mata"], box, fallback=(54, 64, 52))
-        _tint_rect(p, box, (0.76, 0.88, 1.04))
+        _tint_rect(p, box, (0.76, 0.88, 1.06))
+        _paint_snow_drifts(p, w, h)
+        if root is not None:
+            pine_p = root / "assets/objects/pinheiro_neve.png"
+            if pine_p.is_file():
+                with Image.open(pine_p) as raw_pine:
+                    pine = raw_pine.convert("RGBA")
+                p.alpha_composite(pine, (-12, 8))
+                p.alpha_composite(pine, (228, 22))
         _paste_actor(p, actors["dwarf"], 108, 78)
-        _tile_overlay(p, _crop_frame(strips["wx_overlay_blizzard"], fi % 6, 64, 64), box, 0.82)
-        p.alpha_composite(_crop_frame(strips["wx_blizzard_gust"], fi % 6, 48, 32), (48 + (fi * 22) % 190, 56))
-        p.alpha_composite(_crop_frame(strips["wx_snow_flake"], fi % 6, 32, 32), (22, 28))
-        p.alpha_composite(_crop_frame(strips["wx_snow_flake"], (fi + 3) % 6, 32, 32), (218, 92))
+        _tile_overlay(p, _crop_frame(strips["wx_overlay_snow"], fi % 6, 64, 64), box, 0.72)
+        _tile_overlay(p, _crop_frame(strips["wx_overlay_blizzard"], fi % 6, 64, 64), box, 0.74)
+        p.alpha_composite(_crop_frame(strips["wx_blizzard_gust"], fi % 6, 48, 32), (48 + (fi * 20) % 185, 58))
+        p.alpha_composite(_crop_frame(strips["wx_snow_flake"], fi % 6, 32, 32), (28, 22))
+        p.alpha_composite(_crop_frame(strips["wx_snow_flake"], (fi + 2) % 6, 32, 32), (144, 18))
+        p.alpha_composite(_crop_frame(strips["wx_snow_flake"], (fi + 4) % 6, 32, 32), (206, 102))
 
     elif biome == "estrada_rain":
         _tile_floor(p, floors["mata"], box, fallback=(50, 62, 48))
@@ -413,7 +463,7 @@ def _render_biomes_showcase(root: Path, pack_dir: Path, out_path: Path) -> None:
         col, row = idx % 3, idx // 3
         ox = pad + col * (pw + pad)
         oy = header_h + row * (ph + label_h + pad)
-        panel = _compose_biome_panel(pw, ph, bid, fi, floors, strips, actors)
+        panel = _compose_biome_panel(pw, ph, bid, fi, floors, strips, actors, root=root)
         canvas.alpha_composite(panel, (ox, oy))
         dr.rectangle([ox, oy, ox + pw - 1, oy + ph - 1], outline=(76, 86, 110, 255))
         dr.rectangle([ox, oy + ph, ox + pw - 1, oy + ph + label_h - 1], fill=(24, 22, 34, 255))
@@ -446,7 +496,7 @@ def _render_demo_gif(root: Path, pack_dir: Path, out_path: Path) -> None:
         for idx, (bid, label) in enumerate(quads):
             col, row = idx % 2, idx // 2
             ox, oy = col * (pw + 6), row * (ph + 6)
-            panel = _compose_biome_panel(pw, ph, bid, fi, floors, strips, actors)
+            panel = _compose_biome_panel(pw, ph, bid, fi, floors, strips, actors, root=root)
             fr.alpha_composite(panel, (ox, oy))
             dr.rectangle([ox + 4, oy + 4, ox + 178, oy + 22], fill=(14, 12, 22, 210))
             dr.text((ox + 9, oy + 6), label, fill=(242, 220, 152, 255), font=f_lbl)

@@ -62,6 +62,7 @@ PRODUCE_ITEMS = (
     "onion", "porcini", "wheat_sheaf", "corn_cob", "harvest_basket",
 )
 MOUNTAIN_TYPES = ("cavern_mountain", "mine_mountain", "taltaria_cavern", "granite_peak", "cliff_outcrop")
+LANDMARK_TYPES = ("zarvia_blossom_tree", "dwarf_forge", "harvest_market_stall", "ruin_mountain_portal")
 
 
 def _rgba(hx: str) -> tuple[int, int, int, int]:
@@ -1039,3 +1040,175 @@ async def audit_environment_asset(
         "corridor_clear": corridor_clear,
         "issues": issues,
     })
+
+
+def _render_landmark(landmark_type: str, w: int, h: int, seed: int) -> tuple[list[tuple[str, Image.Image, int]], Image.Image, dict]:
+    from .detail import _quantized_sel_out
+
+    base = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    mid = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    top = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    bp, mp, tp = base.load(), mid.load(), top.load()
+    bd, md, td = ImageDraw.Draw(base), ImageDraw.Draw(mid), ImageDraw.Draw(top)
+
+    wood = _ramp("madeira")
+    tabua = _ramp("tabua")
+    pedra = _ramp("pedra")
+    ferro = _ramp("ferro")
+    fogo = _ramp("fogo")
+    fol = _ramp("folha")
+    linho = _ramp("linho")
+    palha = _ramp("palha")
+    app = _ramp("apple_red")
+    pear = _ramp("pear_gold")
+    car = _ramp("carrot_orange")
+    sangue = _ramp("sangue")
+    blossom = [_rgba(c) for c in ("#3e1424", "#74223a", "#b03a52", "#dc6476", "#f29ca8", "#ffd4da")]
+    meta: dict = {}
+
+    if landmark_type == "zarvia_blossom_tree":
+        cx = w * 0.5
+        _draw_trunk(bp, w, h, cx, int(h * 0.44), h - 3, 6.5, 11.5, seed, wood)
+        bd.line([(cx, h * 0.60), (cx - 22, h * 0.36)], fill=wood[2], width=4)
+        bd.line([(cx, h * 0.58), (cx + 22, h * 0.34)], fill=wood[1], width=4)
+        for n, q in enumerate([(cx, h * 0.38, w * 0.38, h * 0.19, -1.0), (cx - 24, h * 0.40, w * 0.22, h * 0.15, -0.7), (cx + 24, h * 0.40, w * 0.22, h * 0.15, -0.9)]):
+            _draw_ell_shaded(mp, w, h, q[0], q[1], q[2], q[3], blossom, seed + n, q[4])
+        for n, q in enumerate([(cx - 16, h * 0.27, w * 0.24, h * 0.16, 0.1), (cx + 16, h * 0.27, w * 0.24, h * 0.15, -0.2), (cx, h * 0.16, w * 0.25, h * 0.14, 0.7), (cx - 22, h * 0.19, w * 0.14, h * 0.10, 0.9)]):
+            _draw_ell_shaded(tp, w, h, q[0], q[1], q[2], q[3], blossom, seed + 20 + n, q[4])
+        # Fallen petals clustered around roots (always >= 2px connected)
+        for px_c, py_c in [(cx - 22, h - 10), (cx - 12, h - 7), (cx + 14, h - 8), (cx + 24, h - 12)]:
+            td.rectangle([int(px_c), int(py_c), int(px_c + 2), int(py_c + 1)], fill=blossom[4])
+            tp[int(px_c), int(py_c)] = blossom[5]
+        meta["recommended_box"] = [26, 12]
+        meta["sway"] = True
+
+    elif landmark_type == "dwarf_forge":
+        # Stone forge hearth with chimney & roaring amber fire
+        bd.rectangle([14, 34, 66, h - 6], fill=pedra[2])
+        for row_y in range(34, h - 6, 8):
+            off = 6 if (row_y // 8) % 2 else 0
+            for sx in range(14 + off, 66, 14):
+                bd.rectangle([sx, row_y, min(65, sx + 12), min(h - 7, row_y + 6)], fill=pedra[3 if (sx + row_y) % 2 == 0 else 2])
+                bd.line([(sx, row_y), (min(65, sx + 12), row_y)], fill=pedra[4], width=1)
+        # Chimney stack
+        bd.rectangle([28, 8, 52, 36], fill=pedra[2])
+        bd.rectangle([24, 6, 56, 12], fill=pedra[4])
+        bd.rectangle([32, 8, 48, 10], fill=(16, 14, 22, 255))
+        # Arched forge mouth with roaring amber-gold embers
+        md.ellipse([24, 46, 56, 76], fill=(14, 12, 18, 255))
+        md.rectangle([24, 60, 56, h - 10], fill=(14, 12, 18, 255))
+        md.ellipse([28, 56, 52, h - 11], fill=fogo[1])
+        md.ellipse([31, 59, 49, h - 13], fill=fogo[3])
+        md.ellipse([35, 62, 45, h - 16], fill=fogo[5])
+        # Glowing hearth lip
+        bd.rectangle([20, h - 12, 60, h - 6], fill=pedra[3])
+        # Anvil on oak stump (right foreground)
+        bd.rectangle([74, 58, 92, h - 6], fill=wood[3])
+        bd.rectangle([74, 58, 77, h - 6], fill=wood[4])
+        td.rectangle([70, 50, 96, 58], fill=ferro[3])
+        td.polygon([(66, 48), (74, 44), (92, 44), (102, 48), (94, 52), (72, 52)], fill=ferro[4])
+        td.line([(72, 44), (92, 44)], fill=ferro[5], width=1)
+        # Quench barrel (wooden staves + dark slate water, NO mana cyan)
+        bd.ellipse([82, 24, 104, 44], fill=wood[2])
+        bd.ellipse([82, 24, 104, 34], fill=wood[4])
+        bd.ellipse([85, 26, 101, 32], fill=_rgba("#263856"))
+        md.line([(82, 37), (104, 37)], fill=ferro[2], width=2)
+        meta["recommended_box"] = [84, 28]
+        meta["light"] = ["#ff8e3c", 145, 1.15, -34]
+
+    elif landmark_type == "harvest_market_stall":
+        # Timber booth legs & wooden plank counter
+        for px_c in (12, w - 18):
+            bd.rectangle([px_c, 22, px_c + 6, h - 5], fill=wood[3])
+            bd.line([(px_c, 22), (px_c, h - 5)], fill=wood[4], width=1)
+        bd.rectangle([10, 56, w - 11, h - 6], fill=tabua[2])
+        for sy in range(56, h - 6, 7):
+            bd.line([(10, sy), (w - 11, sy)], fill=tabua[3 if sy == 56 else 1], width=1)
+        bd.rectangle([8, 52, w - 9, 57], fill=tabua[4])
+        # Produce overflowing on counter: apples, pears, pumpkins, cabbages, carrots, wheat
+        for idx, (ox, rmp) in enumerate([(22, app), (42, pear), (62, car), (82, fol), (102, app)]):
+            _draw_ell_shaded(mp, w, h, ox, 49, 8.0, 5.5, rmp, seed + idx, 0.4, jag=0.04)
+            _draw_ell_shaded(mp, w, h, ox - 3, 46, 3.6, 3.2, rmp, seed + 10 + idx, 0.8, jag=0.02)
+        # Striped crimson & linen pitched awning
+        for x in range(6, w - 6):
+            stripe = ((x - 6) // 10) % 2 == 0
+            rmp_s = sangue if stripe else linho
+            for y in range(10, 34):
+                shade = 4.6 - (y - 10) * 0.08 - (0.6 if x > w * 0.65 else 0.0)
+                tp[x, y] = _tone(rmp_s, shade)
+            # Scalloped bottom valance
+            drop = 4 if ((x - 6) % 10) in (2, 3, 4, 5, 6, 7) else 1
+            for y in range(34, 34 + drop):
+                tp[x, y] = rmp_s[2 if stripe else 3]
+        # Warm hanging market lantern
+        md.line([(w // 2, 34), (w // 2, 41)], fill=ferro[3], width=1)
+        td.rectangle([w // 2 - 4, 41, w // 2 + 4, 50], fill=fogo[3])
+        td.rectangle([w // 2 - 2, 43, w // 2 + 2, 48], fill=fogo[5])
+        meta["recommended_box"] = [116, 26]
+        meta["light"] = ["#ffc06a", 120, 0.85, -56]
+
+    elif landmark_type == "ruin_mountain_portal":
+        # Start from enterable cavern massif, then carve monumental ancient stone arch & runes
+        m_layers, _m_merged, meta = _render_mountain("cavern_mountain", w, h, seed)
+        base = m_layers[0][1].copy()
+        mid = m_layers[1][1].copy()
+        top = m_layers[2][1].copy()
+        md = ImageDraw.Draw(mid)
+        td = ImageDraw.Draw(top)
+        cx = w // 2
+        # Carved ancient stone pillars flanking the 56x56 walkable dark throat
+        for px0 in (cx - 44, cx + 28):
+            td.rectangle([px0, h - 72, px0 + 16, h - 3], fill=pedra[3])
+            td.line([(px0, h - 72), (px0, h - 3)], fill=pedra[5], width=2)
+            td.line([(px0 + 15, h - 72), (px0 + 15, h - 3)], fill=pedra[1], width=2)
+            for ry in range(h - 66, h - 10, 12):
+                td.line([(px0 + 2, ry), (px0 + 14, ry)], fill=pedra[1], width=1)
+                td.rectangle([px0 + 6, ry + 3, px0 + 9, ry + 7], fill=pedra[4])
+        # Stepped keystone lintel spanning over the dark mouth (kept clear below h-60!)
+        td.rectangle([cx - 50, h - 84, cx + 50, h - 62], fill=pedra[3])
+        td.line([(cx - 50, h - 84), (cx + 50, h - 84)], fill=pedra[5], width=2)
+        td.rectangle([cx - 10, h - 90, cx + 10, h - 60], fill=pedra[4])
+        # Carve weathered pale amber/bone rune glyph on keystone (zero cyan)
+        td.line([(cx, h - 84), (cx, h - 68)], fill=_rgba("#c9b078"), width=2)
+        td.line([(cx - 4, h - 78), (cx + 4, h - 78)], fill=_rgba("#c9b078"), width=2)
+        # Re-enforce deep dark cavern throat strictly inside the carved arch
+        md.rectangle([cx - 26, h - 59, cx + 26, h - 4], fill=(10, 9, 16, 255))
+        meta["enterable"] = True
+
+    if landmark_type != "ruin_mountain_portal":
+        base = _apply_ink(base)
+        mid = _apply_ink(mid)
+        top = _apply_ink(top)
+    merged = Image.alpha_composite(base, mid)
+    merged = Image.alpha_composite(merged, top)
+    merged = _remove_orphan_pixels(_binarize_alpha(merged))
+    merged, _sel_l, _ = _quantized_sel_out(merged, light_dir="top_left", max_sel_buckets=5, preserve_eyes=True)
+    merged = _quantize_to_budget(_remove_orphan_pixels(merged), 34)
+    return [("landmark_base", base, 255), ("landmark_mid", mid, 255), ("landmark_top", top, 255)], merged, meta
+
+
+@mcp.tool()
+async def generate_landmark_structure(
+    output_path: str,
+    landmark_type: str = "dwarf_forge",
+    width: int = 0,
+    height: int = 0,
+    seed: int = 42,
+    overwrite: bool = False,
+) -> str:
+    """Generate a hero landmark structure (zarvia_blossom_tree, dwarf_forge, harvest_market_stall, ruin_mountain_portal)."""
+    if landmark_type not in LANDMARK_TYPES:
+        return json.dumps({"ok": False, "error": f"Unknown landmark_type '{landmark_type}'. Choices: {LANDMARK_TYPES}"})
+    defaults = {
+        "zarvia_blossom_tree": (112, 122),
+        "dwarf_forge": (112, 92),
+        "harvest_market_stall": (128, 96),
+        "ruin_mountain_portal": (240, 198),
+    }
+    dw, dh = defaults[landmark_type]
+    w = int(width) if int(width) > 0 else dw
+    h = int(height) if int(height) > 0 else dh
+    layers, merged, meta = _render_landmark(landmark_type, w, h, int(seed))
+    out = Path(output_path)
+    _save_env_output(out, layers, merged, w, h, landmark_type, overwrite)
+    return json.dumps({"ok": True, "output": str(out), "landmark_type": landmark_type, "size": [w, h], **meta})

@@ -63,8 +63,8 @@ INTENSITY_SCALE: dict[str, tuple[float, float]] = {
 WEATHER_PALETTES: dict[str, list[str]] = {
     "rain_drop": ["#263856", "#5D7EA8", "#A8C8E8", "#E6F4FF"],
     "rain_splash": ["#2B4162", "#6288B4", "#B0D2EE", "#F0F8FF"],
-    "snow_flake": ["#4A5A78", "#8BA2C4", "#C8DCF2", "#FFFFFF"],
-    "blizzard_gust": ["#3D4F6E", "#7492BA", "#BED6EE", "#F6FBFF"],
+    "snow_flake": ["#9AB4D4", "#C6DCF4", "#E6F2FC", "#FFFFFF"],
+    "blizzard_gust": ["#8CA8CC", "#BCD6F0", "#E2EFFC", "#FFFFFF"],
     "wind_gust": ["#384252", "#6A7A8C", "#A8BAC6", "#E2EEF2"],
     "leaf_fall": ["#3A4824", "#7A6A2E", "#B46A2C", "#D8A852"],
     "fog_wisp": ["#2E3446", "#4E5870", "#7A87A0", "#AAB6CC"],
@@ -187,6 +187,87 @@ def _draw_diamond(px, cx: int, cy: int, r: int, col: tuple[int, int, int, int], 
             _safe_px(px, cx + dx, cy + dy, col, w, h, margin=margin)
 
 
+def _draw_fluffy_flake(
+    sp,
+    cp,
+    hp,
+    ix: int,
+    iy: int,
+    kind: int,
+    c0: tuple[int, int, int, int],
+    c1: tuple[int, int, int, int],
+    c2: tuple[int, int, int, int],
+    c3: tuple[int, int, int, int],
+    w: int,
+    h: int,
+    margin: int = 2,
+) -> None:
+    """Draw a soft, puffy pixel snowflake without dark hailstone drop-shadows."""
+    if kind == 0:
+        # Soft distant flake: bright core + single icy halo pixel
+        _safe_px(cp, ix + 1, iy, c1, w, h, margin=margin)
+        _safe_px(hp, ix, iy, c3, w, h, margin=margin)
+    elif kind == 1:
+        # Fluffy 2x2 rounded snow puff
+        _safe_px(cp, ix + 1, iy, c2, w, h, margin=margin)
+        _safe_px(cp, ix, iy + 1, c2, w, h, margin=margin)
+        _safe_px(sp, ix + 1, iy + 1, c1, w, h, margin=margin)
+        _safe_px(hp, ix, iy, c3, w, h, margin=margin)
+    elif kind == 2:
+        # Soft 3x3 '+' snowflake
+        _safe_px(cp, ix, iy - 1, c2, w, h, margin=margin)
+        _safe_px(cp, ix - 1, iy, c2, w, h, margin=margin)
+        _safe_px(cp, ix + 1, iy, c1, w, h, margin=margin)
+        _safe_px(cp, ix, iy + 1, c1, w, h, margin=margin)
+        _safe_px(hp, ix, iy, c3, w, h, margin=margin)
+    else:
+        # Feathery 5x5 crystalline star flake (softened outer tips & corners)
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            _safe_px(sp, ix + dx, iy + dy, c0, w, h, margin=margin)
+        for dx, dy in ((0, -2), (-2, 0), (2, 0), (0, 2)):
+            _safe_px(cp, ix + dx, iy + dy, c1, w, h, margin=margin)
+        for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
+            _safe_px(cp, ix + dx, iy + dy, c2, w, h, margin=margin)
+        _safe_px(hp, ix, iy, c3, w, h, margin=margin)
+
+
+def _draw_wrap_flake(
+    px,
+    ix: int,
+    iy: int,
+    kind: int,
+    c0: tuple[int, int, int, int],
+    c1: tuple[int, int, int, int],
+    c2: tuple[int, int, int, int],
+    c3: tuple[int, int, int, int],
+    w: int,
+    h: int,
+) -> None:
+    """Toroidally wrapped fluffy snowflake for seamless tileable overlays."""
+    if kind == 0:
+        px[(ix + 1) % w, iy % h] = c1
+        px[ix % w, iy % h] = c2
+    elif kind == 1:
+        px[(ix + 1) % w, iy % h] = c2
+        px[ix % w, (iy + 1) % h] = c2
+        px[(ix + 1) % w, (iy + 1) % h] = c1
+        px[ix % w, iy % h] = c3
+    elif kind == 2:
+        px[ix % w, (iy - 1) % h] = c2
+        px[(ix - 1) % w, iy % h] = c2
+        px[(ix + 1) % w, iy % h] = c1
+        px[ix % w, (iy + 1) % h] = c1
+        px[ix % w, iy % h] = c3
+    else:
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            px[(ix + dx) % w, (iy + dy) % h] = c0
+        for dx, dy in ((0, -2), (-2, 0), (2, 0), (0, 2)):
+            px[(ix + dx) % w, (iy + dy) % h] = c1
+        for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
+            px[(ix + dx) % w, (iy + dy) % h] = c2
+        px[ix % w, iy % h] = c3
+
+
 def _midpoint_bolt(x0: float, y0: float, x1: float, y1: float, disp: float, depth: int, rng: random.Random) -> list[tuple[float, float]]:
     pts = [(x0, y0), (x1, y1)]
     d = disp
@@ -280,51 +361,64 @@ def _render_particle_frame(
                 _safe_dot(hd, cx, gy - 1, 1.0, c3, w, h, margin=2)
 
     elif weather_type == "snow_flake":
-        n_fl = max(4, int(6 * cnt_scale))
+        n_fl = max(5, int(7 * cnt_scale))
+        kinds_pool = [0, 1, 1, 2, 2, 3]
         flakes = [
-            (rng.uniform(4, w - 5), rng.uniform(0, 1), rng.uniform(1.0, 2.2), rng.choice([0, 1, 2]))
-            for _ in range(n_fl)
+            (
+                rng.uniform(4.5, w - 5.5),
+                rng.uniform(0.0, 1.0),
+                rng.uniform(1.0, 1.8),
+                3 if i == 0 else kinds_pool[(i + rng.randint(0, len(kinds_pool) - 1)) % len(kinds_pool)],
+            )
+            for i in range(n_fl)
         ]
-        for bx, phase, sway, kind in flakes:
+        for idx, (bx, phase, sway, kind) in enumerate(flakes):
             u = (phase + t) % 1.0
-            px_x = bx + math.sin((u + phase) * math.tau) * sway * 2.2 + sin_w * 3.0 * (u - 0.5)
-            px_y = 3.0 + u * (h - 7.0)
+            px_x = bx + math.sin((u + phase) * math.tau + idx * 0.9) * sway * 3.0 + sin_w * 2.5 * (u - 0.5)
+            px_y = 4.0 + u * (h - 9.0)
             ix, iy = int(round(px_x)), int(round(px_y))
-            if kind == 0:
-                _safe_px(sp, ix + 1, iy + 1, c0, w, h, margin=2)
-                _safe_px(hp, ix, iy, c3, w, h, margin=2)
-            elif kind == 1:
-                _safe_px(cp, ix, iy - 1, c2, w, h, margin=2)
-                _safe_px(cp, ix - 1, iy, c2, w, h, margin=2)
-                _safe_px(cp, ix + 1, iy, c1, w, h, margin=2)
-                _safe_px(cp, ix, iy + 1, c1, w, h, margin=2)
-                _safe_px(hp, ix, iy, c3, w, h, margin=2)
-            else:
-                _safe_px(cp, ix - 1, iy, c2, w, h, margin=2)
-                _safe_px(cp, ix, iy, c2, w, h, margin=2)
-                _safe_px(cp, ix, iy - 1, c2, w, h, margin=2)
-                _safe_px(hp, ix, iy, c3, w, h, margin=2)
+            _draw_fluffy_flake(sp, cp, hp, ix, iy, kind, c0, c1, c2, c3, w, h, margin=2)
 
     elif weather_type == "blizzard_gust":
-        n_st = max(5, int(8 * cnt_scale))
-        for i in range(n_st):
-            by = rng.uniform(4, h - 5)
-            base_x = rng.uniform(0.0, 0.45) * w
-            spd = rng.uniform(0.65, 1.05) * w
-            ln = rng.uniform(7.0, 14.0) * rad_scale
-            hx = base_x + spd * t
-            hy = by + math.sin(t * math.pi + i) * 2.5 - sin_w * 4.0 * t
-            tx = hx - ln * cos_w
-            ty = hy - ln * sin_w
-            if hx < w - 2:
-                _safe_line(sd, tx, ty + 1, hx, hy + 1, 1, c0, w, h, margin=2)
-                _safe_line(cd, tx, ty, hx, hy, 2 if i % 3 == 0 and t < 0.7 else 1, c1 if i % 2 else c2, w, h, margin=2)
-                _safe_dot(hd, hx, hy, 0.8 if i % 3 == 0 else 0.0, c3, w, h, margin=2)
-        for i in range(4):
-            fx = rng.uniform(4, w - 5) * (0.4 + 0.6 * t)
-            fy = rng.uniform(4, h - 5)
-            if t < 0.88:
-                _draw_diamond(hp, int(round(fx)), int(round(fy)), 1 if i == 0 and t < 0.6 else 0, c3 if i % 2 else c2, w, h, margin=2)
+        # Billowing powdery snow clouds (Bayer 4x4 dither) + swirling fluffy flakes (zero hail lines)
+        env = math.sin(t * math.pi)
+        n_puffs = 3
+        puffs = [
+            (
+                w * (0.16 + 0.30 * i) + (t - 0.5) * w * 0.58,
+                h * (0.30 + 0.22 * (i % 3)) + math.sin(t * math.tau + i * 1.9) * 2.2,
+                rng.uniform(7.5, 11.5) * rad_scale,
+                rng.uniform(3.2, 5.0) * rad_scale,
+            )
+            for i in range(n_puffs)
+        ]
+        for y in range(2, h - 2):
+            for x in range(2, w - 2):
+                density_v = 0.0
+                for pcx, pcy, rx, ry in puffs:
+                    nx = (x - pcx) / max(1.0, rx)
+                    ny = (y - pcy) / max(1.0, ry)
+                    wave = math.sin(x * 0.32 + t * 5.0 + pcy * 0.1) * 0.14
+                    d2 = nx * nx + (ny + wave) * (ny + wave)
+                    if d2 < 1.0:
+                        density_v = max(density_v, (1.0 - d2) * (0.45 + 0.55 * env))
+                if density_v > 0.08:
+                    thr = (_BAYER_4X4[y % 4][x % 4] + 0.5) / 16.0
+                    if density_v > thr + 0.42:
+                        cp[x, y] = c2
+                    elif density_v > thr + 0.18:
+                        cp[x, y] = c1
+                    elif density_v > thr + 0.04:
+                        sp[x, y] = c0
+        n_fl = max(6, int(8 * cnt_scale))
+        for i in range(n_fl):
+            bx = rng.uniform(2.0, w - 8.0)
+            by = rng.uniform(4.0, h - 5.0)
+            fx = 3.0 + ((bx + t * w * rng.uniform(0.55, 0.95)) % (w - 7.0))
+            fy = by + math.sin(t * math.tau + i * 1.3) * 3.0 + sin_w * 2.0 * (t - 0.5)
+            kind = 3 if i == 0 else (2 if i % 3 == 0 else (1 if i % 2 == 0 else 0))
+            if env > 0.18 or i % 2 == 0:
+                _draw_fluffy_flake(sp, cp, hp, int(round(fx)), int(round(fy)), kind, c0, c1, c2, c3, w, h, margin=2)
 
     elif weather_type == "wind_gust":
         # Sweeping horizontal 2px tapered wind ribbon with curling tip & dust specks
@@ -698,34 +792,50 @@ def _render_overlay_frame(
     elif weather_type in ("snow_sheet", "blizzard_sheet"):
         is_bliz = weather_type == "blizzard_sheet"
         pal = [_rgba(c) for c in WEATHER_PALETTES["blizzard_gust" if is_bliz else "snow_flake"]]
-        n_far = max(14, int((20 if not is_bliz else 28) * d_mul))
-        n_near = max(8, int((10 if not is_bliz else 18) * d_mul))
+        c0, c1, c2, c3 = pal
+        n_far = max(14, int(18 * d_mul))
+        n_near = max(10, int((13 if not is_bliz else 18) * d_mul))
         dx_tot = -w if is_bliz else 0
         dy_tot = h
+        if is_bliz:
+            # Sparse toroidal wind-swept powdery snowdrift wisps (not a checkered carpet)
+            phase = t * math.tau
+            for y in range(h):
+                wy = y * math.tau / h
+                for x in range(w):
+                    wx = x * math.tau / w
+                    val = (
+                        0.32
+                        + 0.24 * math.cos(wx + phase + 0.7 * math.sin(2.0 * wy))
+                        + 0.20 * math.sin(2.0 * wy - 0.35 * math.cos(wx + phase))
+                    )
+                    thr = (_BAYER_4X4[y % 4][x % 4] + 0.5) / 16.0
+                    if val > thr + 0.52:
+                        fp[x, y] = c1
+                    elif val > thr + 0.40:
+                        fp[x, y] = c0
         for i in range(n_far):
             bx = ((i % 4) * 0.25 + rng.uniform(0.02, 0.23)) * w
             by = (((i // 4) % 4) * 0.25 + rng.uniform(0.02, 0.23)) * h
-            sway = math.sin((t + i * 0.17) * math.tau) * (2.0 if not is_bliz else 1.5)
+            sway = math.sin((t + i * 0.17) * math.tau) * (2.6 if not is_bliz else 3.2)
             ix = int(round(bx + sway + t * dx_tot)) % w
             iy = int(round(by + t * dy_tot)) % h
-            if is_bliz:
-                _wrap_line(fp, ix - 4, iy - 1, ix, iy, pal[1], w, h, thick=1)
-            else:
-                fp[ix, iy] = pal[1]
+            kind = 1 if i % 3 == 0 else 0
+            _draw_wrap_flake(fp, ix, iy, kind, c0, c0, c1, c2, w, h)
         for i in range(n_near):
             bx = ((i % 4) * 0.25 + rng.uniform(0.02, 0.23)) * w
             by = (((i // 4) % 4) * 0.25 + rng.uniform(0.02, 0.23)) * h
-            sway = math.sin((t + i * 0.23) * math.tau) * 3.0
+            sway = math.sin((t + i * 0.23) * math.tau) * (3.6 if not is_bliz else 4.2)
+            turbulence = math.cos((t + i * 0.31) * math.tau) * (1.8 if is_bliz else 0.0)
             ix = int(round(bx + sway + t * dx_tot)) % w
-            iy = int(round(by + t * dy_tot)) % h
-            if is_bliz:
-                _wrap_line(np_, ix - 7, iy - 2, ix, iy, pal[2], w, h, thick=1)
-                np_[ix, iy] = pal[3]
+            iy = int(round(by + turbulence + t * dy_tot)) % h
+            if i < 2:
+                kind = 3
+            elif i % 2 == 0:
+                kind = 2
             else:
-                np_[ix, iy] = pal[3]
-                if i % 2 == 0:
-                    np_[(ix + 1) % w, iy] = pal[2]
-                    np_[ix, (iy + 1) % h] = pal[2]
+                kind = 1
+            _draw_wrap_flake(np_, ix, iy, kind, c0, c1, c2, c3, w, h)
 
     elif weather_type == "fog_band_sheet":
         pal = [_rgba(c) for c in WEATHER_PALETTES["fog_wisp"]]

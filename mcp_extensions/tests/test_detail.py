@@ -70,3 +70,42 @@ def test_pixel_craft_guide_present() -> None:
     txt = asyncio.run(guide.animation_workflow_guide("pixel_craft"))
     assert "sel-out" in txt
     assert "refine_pixel_craft" in txt
+    ntxt = asyncio.run(guide.animation_workflow_guide("nitpick"))
+    assert "nitpick_refine_loop" in ntxt
+
+
+def test_nitpick_refine_loop_clamps_palette_orphans_and_cyan() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        src = p / "bloated.png"
+        im = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        # Create > 90 unique colors inside a blocky sprite + pure black outline + stray cyan + orphan
+        for y in range(10, 38):
+            for x in range(12, 36):
+                if x in (12, 35) or y in (10, 37):
+                    im.putpixel((x, y), (0, 0, 0, 255))
+                else:
+                    im.putpixel((x, y), (100 + (x % 12) * 8, 80 + (y % 12) * 6, 70 + ((x + y) % 5) * 4, 255))
+        im.putpixel((2, 2), (200, 200, 200, 255))  # isolated silhouette orphan
+        im.putpixel((20, 20), (10, 220, 220, 255))  # stray mana cyan
+        im.putpixel((22, 22), (180, 120, 90, 128))  # half-alpha pixel
+        im.save(src)
+
+        out_png = p / "nitpicked.png"
+        r = json.loads(asyncio.run(detail.nitpick_refine_loop(
+            str(src), str(out_png), max_colors=32, light_dir="top_left", allow_cyan=False, overwrite=True,
+        )))
+        assert r["ok"] is True and r["valid"] is True, r
+        assert r["before_colors"] > 90
+        assert r["after_colors"] <= 32
+        assert r["silhouette_orphans"] == 0
+        assert r["cyan_pixels"] == 0
+        assert r["after_metrics"]["half_alpha_total"] == 0
+        assert r["after_score"] > r["before_score"]
+
+        out_ase = p / "nitpicked.aseprite"
+        ra = json.loads(asyncio.run(detail.nitpick_refine_loop(
+            str(src), str(out_ase), max_colors=32, overwrite=True,
+        )))
+        assert ra["ok"] is True and out_ase.is_file() and out_ase.stat().st_size > 100

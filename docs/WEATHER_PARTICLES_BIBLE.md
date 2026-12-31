@@ -9,6 +9,7 @@ Documentação técnica e artística do pipeline de clima, partículas ambientai
 - **Overlays toroidais e loop-exatos:** os 5 overlays (`rain`, `storm`, `snow`, `blizzard`, `fog`) fecham sem costura tanto no espaço (`x % w`, `y % h`) quanto no tempo (deslocamento inteiro múltiplo do tile por ciclo).
 - **Código semântico de cor:** ciano/turquesa (`#389EB0`–`#E4FFFF`) é reservado para mana e resíduos da Cascata Arcana (`wx_arcane_mote`, `wx_lightning_arcane`). Chuva comum e tempestades usam azuis ardósia (`#263856`–`#E6F4FF`).
 - **Raios em 3 fases legíveis:** `f0–1` telégrafo (faíscas no chão + líder descendente), `f2–3` impacto pleno + galhos + anel de choque 3/4 (`ry = 0.50 × rx`), `f4` re-descarga, `f5–7` dissipação e cratera carbonizada (`wx_lightning_scorch`).
+- **Neve vs. Granizo:** flocos e rajadas de neve usam rampa branca/azul-gelo luminosa (`#8CA8CC`–`#FFFFFF`, sempre `B > G`, sem contorno/sombra cinza escura) e formas multi-escala fofas (ponto macio, puff 2×2, estrela `+` 3×3 e cristal rendado 5×5). Nevascas (`wx_blizzard_gust`, `wx_overlay_blizzard`) usam **lufadas de pó de neve em dithering Bayer 4×4 + flocos rodopiantes** — nunca riscos diagonais retos que se leem como granizo ou saraiva.
 
 ## 2. Mapeamento por Bioma e Cânone (`docs/CANON.md` rev. 2)
 

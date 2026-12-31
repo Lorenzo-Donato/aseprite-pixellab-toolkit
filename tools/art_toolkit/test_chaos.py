@@ -93,6 +93,7 @@ class TestChaosAndProportions(unittest.TestCase):
             self.assertIn("cavalry_mounts_stables_qa", rep["monkeys"])
             self.assertIn("weather_particles_qa", rep["monkeys"])
             self.assertIn("environment_scenery_qa", rep["monkeys"])
+            self.assertIn("nitpick_feedback_loop_qa", rep["monkeys"])
             self.assertTrue((Path(td) / "chaos_monkeys_sheet.png").is_file())
             self.assertTrue(rep["monkeys"]["rig_morphology"]["passed"], rep["monkeys"]["rig_morphology"]["issues"])
             self.assertTrue(rep["monkeys"]["skin_contrast"]["passed"], rep["monkeys"]["skin_contrast"]["issues"])
@@ -110,6 +111,7 @@ class TestChaosAndProportions(unittest.TestCase):
             self.assertTrue(rep["monkeys"]["cavalry_mounts_stables_qa"]["passed"], rep["monkeys"]["cavalry_mounts_stables_qa"]["issues"])
             self.assertTrue(rep["monkeys"]["weather_particles_qa"]["passed"], rep["monkeys"]["weather_particles_qa"]["issues"])
             self.assertTrue(rep["monkeys"]["environment_scenery_qa"]["passed"], rep["monkeys"]["environment_scenery_qa"]["issues"])
+            self.assertTrue(rep["monkeys"]["nitpick_feedback_loop_qa"]["passed"], rep["monkeys"]["nitpick_feedback_loop_qa"]["issues"])
 
 
 if __name__ == "__main__":
