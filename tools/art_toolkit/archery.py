@@ -62,8 +62,12 @@ def pose(key, d):
     return xyz, sockets
 
 
-def maps(key, d):
-    """Inverse skinning on an integer grid. Resolve overlap by projected depth."""
+def maps(key, d, skull=None):
+    """Inverse skinning on an integer grid. Resolve overlap by projected depth.
+
+    skull is the idle head silhouette of one species: ears and snouts are wider than a human
+    head, and an arm raised behind it stays visible above the crown.
+    """
     j, sockets = pose(key, d)
     y, x = np.mgrid[:SIZE, :SIZE]
     u = x.copy()
@@ -105,10 +109,13 @@ def maps(key, d):
             layer[mask] = np.where(r>radius-.77,3,4)[mask]
     # The head faces the target independently of the rotating ribcage.
     dx,dy = np.rint(j["HEAD"][:2]-K.project(K.solve(K.P(),K.HUMAN)[0]["HEAD"],d)[:2]).astype(int)
-    head = (abs(x-40-dx)<=5) & (y-dy<=25) & (y-dy>=6)
+    if skull is None:
+        head = (abs(x-40-dx)<=5) & (y-dy<=25) & (y-dy>=6)
+    else:
+        head = np.roll(skull, (dy,dx), (0,1))
     head &= (depth < j["HEAD"][2]+2) | (layer < 3)
     # Leave the lifted bow arm visible beside the face, including rear diagonals.
-    head &= ~((layer >= 3) & (abs(x-40-dx)>3))
+    head &= ~((layer >= 3) & (abs(x-40-dx)>(3 if skull is None else 4)))
     neck = (y>=25) & (y<=top) & (abs(x-40-dx)<=2) & (layer==0)
     layer[neck]=2
     v[neck]=26+back*SIZE
@@ -119,21 +126,39 @@ def maps(key, d):
     return layer,u,v,sockets
 
 
-def bake(root: Path):
-    chars = root/"assets/characters"
-    out = root/"assets/archery"
-    grid = [[maps(k,d) for k in KEYS] for d in range(8)]
+def _atlas(skin: Path, keys):
+    """Sampling maps for one species. Clothes use the head of the body they were cut for."""
+    with Image.open(skin) as f:
+        idle = np.array(f.crop((0,0,SIZE,8*SIZE)).convert("RGBA"))[:,:,3] > 0
+    skulls = idle.reshape(8,SIZE,SIZE).copy()
+    skulls[:,26:] = False
+    grid = [[maps(k,d,skulls[d]) for k in keys] for d in range(8)]
     parts, u, v = (np.block([[entry[i] for entry in row] for row in grid]) for i in range(3))
-    data = {"sockets":[[entry[3] for entry in row] for row in grid]}
-    (root/"data/archery.json").write_text(json.dumps(data,separators=(",",":"))+"\n",encoding="utf8")
     legs = parts==1
-    height,width = parts.shape
-    y,x = np.mgrid[:height,:width]
+    y,x = np.mgrid[:parts.shape[0],:parts.shape[1]]
     # Trim stray old hand pixels at the seam between waist and planted legs.
-    seam = legs & (y%80<46) & (abs(x%80-40)>6)
+    seam = legs & (y%SIZE<46) & (abs(x%SIZE-40)>6)
+    return parts, u, v, legs, seam, y, x
+
+
+def bake(root: Path, keys=KEYS, name="archery", extra=None, out=None):
+    """Bake one rig animation for every body and clothing layer. The sockets go to data/<name>.json."""
+    chars = root/"assets/characters"
+    out = out or root/"assets"/name
+    data = {"sockets":[[pose(k,d)[1] for k in keys] for d in range(8)]}
+    for d in range(8):
+        for i,k in enumerate(keys):
+            data["sockets"][d][i]["offset"] = maps(k,d)[3]["offset"]
+    data |= extra or {}
+    (root/f"data/{name}.json").write_text(json.dumps(data,separators=(",",":"))+"\n",encoding="utf8",newline="\n")
+    atlas = {}
     count = 0
     for file in sorted(chars.glob("*/*_2m.png")):
         base = file.with_name(file.name.replace("_2m.png",".png"))
+        folder = file.parent.name
+        if folder not in atlas:
+            atlas[folder] = _atlas(file.parent/"skin1.png", keys)
+        parts, u, v, legs, seam, y, x = atlas[folder]
         target = out/base.relative_to(chars)
         target.parent.mkdir(exist_ok=True,parents=True)
         with Image.open(file) as f:

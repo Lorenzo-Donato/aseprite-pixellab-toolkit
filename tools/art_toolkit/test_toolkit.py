@@ -110,6 +110,7 @@ class ArtToolkitTests(unittest.TestCase):
         self.assertEqual(qa["warnings"], [])
         self.assertEqual((qa["socket_dirs"], qa["socket_frames"]), (8, 12))
 
+    @unittest.skipUnless((ROOT / "project.godot").is_file(), "Requires Alikhann project and art")
     def test_isok_helm(self) -> None:
         from tools.art_toolkit.isok_helm import build_isok_helm
         rep = build_isok_helm(ROOT)

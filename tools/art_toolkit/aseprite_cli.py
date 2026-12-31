@@ -172,6 +172,72 @@ def create_template(
     }
 
 
+def create_anatomy_template(
+    out_aseprite: Path,
+    archetype: str = "average_adult",
+    skin_ramp: str = "mst_05",
+    directions: int = 8,
+    width: int = 80,
+    height: int = 80,
+    feet_y: int = 64,
+    exe: str | None = None,
+) -> dict:
+    """Create a layered 8-direction .aseprite anatomy template from proportions.py archetypes."""
+    from . import proportions
+
+    exe = exe or find_aseprite()
+    if not exe:
+        return {"ok": False, "error": "Aseprite executable not found"}
+    if archetype not in proportions.BODY_ARCHETYPES:
+        return {"ok": False, "error": f"Unknown archetype: {archetype}"}
+    if skin_ramp not in proportions.SKIN_TONE_RAMPS:
+        return {"ok": False, "error": f"Unknown skin ramp: {skin_ramp}"}
+
+    arch = proportions.BODY_ARCHETYPES[archetype]
+    ramp = proportions.SKIN_TONE_RAMPS[skin_ramp]["ramp"]
+    # Combine skin ramp with core Alikhann ink/steel/bronze/linen accents.
+    palette = list(dict.fromkeys(ramp + ["#343A48", "#5C6676", "#98A4B2", "#543622", "#926234", "#CC984E", "#382820", "#604430", "#8A664A"]))
+    fig_h = max(16, min(height - 6, int(round(float(arch["H"]) * 1.08))))
+    out_aseprite.parent.mkdir(parents=True, exist_ok=True)
+    bridge = Path(__file__).parent / "aseprite_bridge.lua"
+    tags = "S,SE,E,NE,N,NW,W,SW" if directions == 8 else ",".join(f"dir_{i+1}" for i in range(directions))
+    cmd = [
+        exe,
+        "-b",
+        "--script-param", "mode=anatomy_guide",
+        "--script-param", f"width={width}",
+        "--script-param", f"height={height}",
+        "--script-param", f"directions={directions}",
+        "--script-param", f"figure_height={fig_h}",
+        "--script-param", f"feet_y={feet_y}",
+        "--script-param", f"head_ratio={arch['head_ratio']}",
+        "--script-param", f"shoulder_width={arch['shoulder_width_px']}",
+        "--script-param", f"hip_width={arch['hip_width_px']}",
+        "--script-param", f"palette={','.join(palette)}",
+        "--script-param", f"tags={tags}",
+        "--script-param", f"out={out_aseprite}",
+        "--script", str(bridge),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+    ok = proc.returncode == 0 and out_aseprite.exists()
+    return {
+        "ok": ok,
+        "file": str(out_aseprite),
+        "archetype": archetype,
+        "skin_ramp": skin_ramp,
+        "size": [width, height],
+        "figure_height": fig_h,
+        "feet_y": feet_y,
+        "directions": directions,
+        "palette_size": len(palette),
+        "returncode": proc.returncode,
+        "stderr": proc.stderr,
+    }
+
+
 def combat_frames(root: Path, exe: str | None = None) -> None:
     """Rebuild the editable source sheets and project textures with Aseprite."""
     exe = exe or find_aseprite()

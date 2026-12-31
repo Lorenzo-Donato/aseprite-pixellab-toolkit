@@ -82,6 +82,13 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "archery":
         from .archery import bake
         print(f"{bake(root)} archery sheets")
+    elif cmd == "roll-specks":
+        from .roll_specks import clean
+        print(f"{clean(root)} pixels moved")
+    elif cmd == "throw":
+        from .archery import bake
+        from .companion_outfit import RELEASE, THROW, THROW_MS
+        print(f"{bake(root, THROW, 'throw', {'release': RELEASE, 'ms': THROW_MS})} throw sheets")
     elif cmd == "archery-aseprite":
         from .archery import aseprite_preview
         dest = Path(args[1]) if len(args) > 1 else root / "builds/arco/arquearia.aseprite"
@@ -117,6 +124,165 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(aseprite_cli.export_spritesheet(Path(args[1]), Path(args[2])), ensure_ascii=False, indent=2))
     elif cmd == "aseprite-template" and len(args) >= 3:
         print(json.dumps(aseprite_cli.create_template(Path(args[2]), kind=args[1]), ensure_ascii=False, indent=2))
+    elif cmd == "anatomy-template" and len(args) >= 2:
+        arch = args[2] if len(args) >= 3 else "average_adult"
+        skin = args[3] if len(args) >= 4 else "mst_05"
+        print(json.dumps(aseprite_cli.create_anatomy_template(Path(args[1]), archetype=arch, skin_ramp=skin), ensure_ascii=False, indent=2))
+    elif cmd == "fetch-refs":
+        from . import reference_library
+        cap = int(args[1]) if len(args) >= 2 else None
+        print(json.dumps(reference_library.fetch_references(root, per_category_cap=cap), ensure_ascii=False, indent=2))
+    elif cmd == "fetch-fechtbuch":
+        from . import reference_library
+        cat = reference_library.fetch_fechtbuch(root)
+        print(json.dumps({"total_plates": cat["total_plates"], "category_counts": cat["category_counts"]}, ensure_ascii=False, indent=2))
+    elif cmd == "fetch-martial-refs":
+        from . import reference_library
+        cat = reference_library.fetch_martial_refs(root, per_category_cap=6)
+        print(json.dumps({"total_plates": cat["total_plates"], "category_counts": cat["category_counts"]}, ensure_ascii=False, indent=2))
+    elif cmd == "fetch-dwarf-refs":
+        from . import reference_library
+        cat = reference_library.fetch_dwarf_refs(root, per_category_cap=6)
+        print(json.dumps({"total_plates": cat["total_plates"], "category_counts": cat["category_counts"]}, ensure_ascii=False, indent=2))
+    elif cmd == "dwarf-craft-qa":
+        from . import dwarf_craft_engine
+        rep = dwarf_craft_engine.run_dwarf_overhaul(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "beards": rep["counts"]["beards"],
+            "faces": rep["counts"]["faces"],
+            "archetypes": rep["counts"]["archetypes"],
+            "mcp_ok": rep["mcp_ok"],
+            "body_scores": rep["body_scores"],
+            "measured_shoulders_px": rep["measured_shoulders_px"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "blood-qa":
+        from . import blood_engine
+        rep = blood_engine.run_blood_engine(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "counts": rep["counts"],
+            "mcp_ok": rep["mcp_ok"],
+            "audits_total": rep["audits_total"],
+            "audits_failed": len(rep["audits_failed"]),
+            "actor_blood_colors": rep["actor_blood_colors"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "blood-export" and len(args) >= 2:
+        from . import blood_engine
+        print(json.dumps(blood_engine.export_blood_pack_to_fx(root, Path(args[1])), ensure_ascii=False, indent=2))
+    elif cmd == "fencing-qa":
+        from . import fencing_engine
+        rep = fencing_engine.run_fencing_qa(root, out_dir=out_dir)
+        print(json.dumps({
+            "status": rep["status"],
+            "guards": rep["guards_count"],
+            "archetypes": rep["archetypes_count"],
+            "distinctness": rep["distinctness"],
+            "kinetic_issues": len(rep["kinetic_issues"]),
+            "arc_issues": len(rep["arc_issues"]),
+            "weight_inversions": len(rep["weight_tempo"]["inversions"]),
+            "held_flagged": len(rep["held_sprite_parity"]["flagged"]),
+            "smears_invalid": rep["smears_invalid"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "animatic-qa":
+        from . import animatic_engine
+        run_bl = "--skip-blender" not in args
+        rep = animatic_engine.run_animatic_pipeline(root, out_dir=out_dir, run_blender=run_bl)
+        print(json.dumps({
+            "video_refs": rep["video_refs_count"],
+            "acting_scenes": rep["acting_scenes"],
+            "existing_cine_summary": rep["existing_cine_audit"]["summary"],
+            "blender_ran": rep["blender_bridge"]["ran_blender"],
+            "pixellab_api_calls": rep["pixellab_offline_bridge"]["api_calls_made"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "blender-pixel-demo":
+        from . import animatic_engine
+        rep = animatic_engine.run_blender_pixel_bridge(root, out_dir=out_dir, run_blender=True, frames=8)
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+    elif cmd == "combat-physics-qa":
+        from . import combat_physics_engine
+        rep = combat_physics_engine.run_combat_physics_qa(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "weapon_profiles": rep["weapon_profiles"],
+            "knife_video_refs": rep["knife_video_refs"],
+            "boxing_moves": rep["boxing_moves"],
+            "quiver_blocked_empty": rep["archery"]["quiver_test"]["blocked_when_empty"],
+            "spell_spam_blocked": rep["spell_economy"]["spam_blocked"],
+            "mcp_ok": rep["mcp_studies"].get("ok", False),
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "customization-qa":
+        from . import customization_engine
+        rep = customization_engine.run_customization_pipeline(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "counts": rep["counts"],
+            "mcp_ok": rep["mcp_ok"],
+            "failed_audits": len(rep["failed_audits"]),
+            "failed_detail": rep["failed_audits"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "customization-export" and len(args) >= 2:
+        from . import customization_engine
+        print(json.dumps(customization_engine.export_pack_to_head_dir(root, Path(args[1])), ensure_ascii=False, indent=2))
+    elif cmd == "chaos-arena":
+        from . import chaos_arena_engine
+        rep = chaos_arena_engine.run_chaos_arena(root, out_dir=out_dir, encode_video="--no-video" not in args)
+        print(json.dumps({
+            "roster_count": rep["roster_count"],
+            "species_covered": rep["species_covered"],
+            "duels": rep["duels_count"],
+            "frames": rep["total_video_frames"],
+            "duration_s": rep["duration_s"],
+            "lighting_ok": rep["lighting_study"].get("ok", False),
+            "mp4_ok": rep["video_mp4"].get("ok", False),
+            "mp4_bytes": rep["video_mp4"].get("bytes", 0),
+            "gif_bytes": rep["video_gif"].get("bytes", 0),
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "study-refs":
+        from . import reference_library
+        print(json.dumps(reference_library.generate_pixel_studies(root), ensure_ascii=False, indent=2))
+    elif cmd == "proportions":
+        from . import proportions
+        print(json.dumps(proportions.summary_dict(root), ensure_ascii=False, indent=2))
+    elif cmd == "vfx":
+        from . import vfx_engine
+        rep = vfx_engine.run_vfx_pipeline(root, out_dir=out_dir)
+        print(json.dumps({
+            "live_sheets": rep["live_audit"]["total_sheets"],
+            "live_half_alpha": rep["live_audit"]["half_alpha_sheets"],
+            "studies_ok": rep["studies_ok"],
+            "studies_count": rep["studies_count"],
+            "studies_invalid": [s["preset"] for s in rep["studies"] if not s["valid"]],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "vfx-clean":
+        from . import vfx_engine
+        rep = vfx_engine.clean_legacy_vfx(root, out_dir=out_dir)
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+    elif cmd == "symmetry-diag":
+        from . import vfx_engine
+        rep = vfx_engine.render_symmetry_diagnostic(root, out_dir / "symmetry_diagnostic.png")
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+    elif cmd == "chaos":
+        from . import chaos_monkey
+        seed = 42
+        rounds = 120
+        for i, a in enumerate(args[1:]):
+            if a == "--seed" and i + 2 < len(args):
+                seed = int(args[i + 2])
+            elif a == "--rounds" and i + 2 < len(args):
+                rounds = int(args[i + 2])
+        rep = chaos_monkey.run_chaos(root, out_dir=out_dir, seed=seed, rounds=rounds)
+        print(json.dumps({
+            "seed": rep["seed"],
+            "rounds": rep["rounds"],
+            "status": rep["status"],
+            "monkeys": {k: {"passed": v["passed"], "checks": v["checks"], "issues": len(v["issues"])} for k, v in rep["monkeys"].items()},
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
     elif cmd == "anatomy":
         print(json.dumps(anatomy_engine.audit_anatomy(root, profile), ensure_ascii=False, indent=2))
     elif cmd == "equipment":

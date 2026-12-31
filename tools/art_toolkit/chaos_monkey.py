@@ -1,0 +1,1326 @@
+"""Macaquinhos do Caos (Chaos Monkeys) — seeded fuzzing & coherence suite for Alikhann Art Toolkit.
+
+Runs 5 reproducible chaos monkeys:
+  1. monkey_rig_morphology: fuzzes archetypes + random body proportions across 8 dirs x all anims.
+  2. monkey_equipment_composition: fuzzes ancestry x sex x mixed armor x head/hair/ears/tail composites.
+  3. monkey_skin_contrast: audits Monk 1-10 + ancestry skin ramps for monotonic luma and floor contrast.
+  4. monkey_reference_pipeline: converts downloaded Wikimedia Commons plates into 80x80 pixel studies.
+  5. monkey_aseprite_engine: stress-tests real Aseprite CLI + Lua bridge + aseprite-mcp anatomy checks
+     on valid and intentionally fault-injected sprites (height drift, feet slip, E/W asymmetry, half-alpha,
+     floating speck, non-ASCII layer names).
+  6. monkey_vfx_particles: audits all 11 live assets/fx/*.png sheets and fuzzes all 10 particle presets
+     + 6 looping projectile presets + fault-injected VFX strips via aseprite-mcp's vfx.py.
+  7. monkey_fencing_qa: audits all 13 Monster Hunter / HEMA weapon archetypes across 8 directions,
+     validates kinetic chains, pairwise distinctness, weight-to-tempo coherence, and fuzzes aseprite-mcp
+     fencing.py smear generation + fault-injected audit_attack_motion.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import math
+import random
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from . import aseprite_cli, proportions, reference_library
+
+DIRS_8 = ("S", "SE", "E", "NE", "N", "NW", "W", "SW")
+MIRROR_PAIRS = ((2, 6, "E_W"), (1, 7, "SE_SW"), (3, 5, "NE_NW"))
+MCP_DIR = Path(r"C:\MCP\aseprite-mcp")
+UV_EXE = Path(r"C:\Users\loren\AppData\Local\Microsoft\WinGet\Packages\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe\uv.exe")
+
+
+def _monkey_rig_morphology(root: Path, rng: random.Random, rounds: int) -> dict:
+    """Monkey 1: Fuzz 18 archetypes + random morphologies across 8 dirs x all rig.py animations."""
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from tools.rig import rig as K
+
+    checks = 0
+    issues: list[str] = []
+    tested_profiles = list(proportions.BODY_ARCHETYPES.items())
+    # Add randomized human-diversity morphologies.
+    for i in range(max(12, rounds // 2)):
+        H = round(rng.uniform(34.0, 82.0), 1)
+        hip = round(rng.uniform(0.46, 0.56), 3)
+        shoulder = round(rng.uniform(hip + 0.24, min(0.86, hip + 0.34)), 3)
+        neck = round(shoulder + rng.uniform(0.012, 0.028), 3)
+        head = round(min(0.96, neck + rng.uniform(0.04, 0.12)), 3)
+        shw = round(rng.uniform(0.10, 0.17), 3)
+        hipw = round(rng.uniform(0.05, min(0.105, shw * 0.78)), 3)
+        uarm = round(rng.uniform(0.16, 0.205), 3)
+        farm = round(rng.uniform(0.155, 0.195), 3)
+        thigh = round(rng.uniform(0.21, 0.28), 3)
+        shin = round(rng.uniform(0.20, 0.27), 3)
+        headr = round(rng.uniform(0.07, 0.13), 3)
+        tested_profiles.append((f"rand_{i:02d}", {
+            "H": H, "hip": hip, "shoulder": shoulder, "neck": neck, "head": head,
+            "shw": shw, "hipw": hipw, "uarm": uarm, "farm": farm, "thigh": thigh, "shin": shin, "headr": headr,
+        }))
+
+    idle_pose = K.ANIMS["idle"][0]
+    anim_names = list(K.ANIMS.keys())
+    max_ik_err = 0.0
+    max_mirror_err = 0.0
+
+    for name, b in tested_profiles:
+        # Check mirror symmetry of neutral idle skeleton across E/W, SE/SW, NE/NW.
+        proj_by_dir = {}
+        for d in range(8):
+            J, _ = K.solve(idle_pose, b)
+            proj_by_dir[d] = {k: K.project(v, d) for k, v in J.items()}
+            for k, pt in proj_by_dir[d].items():
+                checks += 1
+                if not all(math.isfinite(c) for c in pt):
+                    issues.append(f"{name}/idle/{DIRS_8[d]}/{k}: non-finite coordinate")
+        for ia, ib, pair in MIRROR_PAIRS:
+            pa, pb = proj_by_dir[ia], proj_by_dir[ib]
+            dy_head = abs(pa["HEAD"][1] - pb["HEAD"][1])
+            dy_hip = abs(pa["PELVIS"][1] - pb["PELVIS"][1])
+            max_mirror_err = max(max_mirror_err, dy_head, dy_hip)
+            checks += 1
+            if max(dy_head, dy_hip) > 1.5:
+                issues.append(f"{name}: {pair} idle Y drift {max(dy_head, dy_hip):.2f}px")
+
+        # Sample random poses across all animations to verify finite IK + limb-length sanity.
+        sample_anims = rng.sample(anim_names, min(6, len(anim_names)))
+        for aname in sample_anims:
+            frames = K.ANIMS[aname]
+            p = frames[rng.randrange(len(frames))]
+            J, _ = K.solve(p, b)
+            checks += 1
+            for side in ("LEFT", "RIGHT"):
+                ua = float(((J[f"{side} ELBOW"] - J[f"{side} SHOULDER"]) ** 2).sum() ** 0.5)
+                fa = float(((J[f"{side} ARM"] - J[f"{side} ELBOW"]) ** 2).sum() ** 0.5)
+                max_u = b["uarm"] * b["H"] * 1.05
+                max_f = b["farm"] * b["H"] * 1.05
+                err = max(0.0, ua - max_u, fa - max_f)
+                max_ik_err = max(max_ik_err, err)
+                if err > 0.25:
+                    issues.append(f"{name}/{aname}/{side}: IK stretch +{err:.2f}px")
+
+    return {
+        "passed": len(issues) == 0,
+        "profiles_tested": len(tested_profiles),
+        "checks": checks,
+        "max_ik_stretch_px": round(max_ik_err, 4),
+        "max_mirror_y_drift_px": round(max_mirror_err, 4),
+        "issues": issues[:25],
+    }
+
+
+def _monkey_equipment_composition(root: Path, rng: random.Random, rounds: int) -> dict:
+    """Monkey 2: Fuzz ancestry x sex x mixed armor x headgear/ears/beards across 8 dirs."""
+    from PIL import Image
+
+    rig = json.loads((root / "data/rig.json").read_text(encoding="utf-8"))
+    chars_dir = root / "assets/characters"
+    head_dir = chars_dir / "head"
+    cache: dict[Path, Image.Image] = {}
+
+    def load_img(path: Path) -> Image.Image | None:
+        if not path.is_file():
+            return None
+        if path not in cache:
+            with Image.open(path) as im:
+                cache[path] = im.convert("RGBA")
+        return cache[path]
+
+    bodies = [b for b in ("human", "human_f", "isok", "isok_f", "goblin", "goblin_f", "amurrun", "amurrun_f", "elfo", "elfo_f", "anao", "anao_f", "halfling", "halfling_f") if (chars_dir / b / "skin0.png").is_file()]
+    sets = ["iron", "leather", "robe"]
+    armor_parts = ["chest", "legs", "gloves", "boots"]
+    anims = ["idle", "walk", "light1", "roll", "block"]
+    closed_helms = {"helm_iron", "hood_robe", "helm_black", "hood_ash", "mask_beak"}
+    ears_map = {"goblin": "goblin_orelha", "goblin_f": "goblin_orelha", "amurrun": "amurrun_orelha", "amurrun_f": "amurrun_orelha", "elfo": "elfo_orelha", "elfo_f": "elfo_orelha", "halfling": "halfling_orelha", "halfling_f": "halfling_orelha"}
+
+    checks = 0
+    issues: list[str] = []
+    half_alpha_hits = 0
+    speck_hits = 0
+    edge_clip_hits = 0
+    samples_for_sheet: list[tuple[str, Image.Image]] = []
+
+    n_combos = max(32, min(rounds, 96))
+    for i in range(n_combos):
+        body = rng.choice(bodies)
+        spec = rig["chars"][body]
+        while isinstance(spec, str):
+            spec = rig["chars"][spec]
+        cell = int(spec["cell"])
+        fx, fy = int(spec["fx"]), int(spec["fy"])
+        anim = rng.choice(anims)
+        start, count = spec["anims"][anim][:2]
+        frame_idx = rng.randrange(int(count))
+        col = int(start) + frame_idx
+        d_idx = rng.randrange(8)
+
+        skin_idx = rng.randrange(4) if (chars_dir / body / f"skin3.png").is_file() else 0
+        layers = [f"{body}/skin{skin_idx}"]
+        mode = rng.choice(["bare", "full", "mixed"])
+        if mode == "full":
+            s = rng.choice(sets)
+            if (chars_dir / body / f"{s}_full.png").is_file():
+                layers.append(f"{body}/{s}_full")
+        elif mode == "mixed":
+            for part in armor_parts:
+                s = rng.choice(sets)
+                if (chars_dir / body / f"{s}_{part}.png").is_file():
+                    layers.append(f"{body}/{s}_{part}")
+
+        canvas = Image.new("RGBA", (cell, cell), (0, 0, 0, 0))
+        for rel in layers:
+            im = load_img(chars_dir / f"{rel}.png")
+            if im is None or (col + 1) * cell > im.width or (d_idx + 1) * cell > im.height:
+                continue
+            sub = im.crop((col * cell, d_idx * cell, (col + 1) * cell, (d_idx + 1) * cell))
+            canvas.alpha_composite(sub)
+
+        # Head overlay (face + optional ear/helm).
+        head_tag = "bare"
+        if "head" in spec and col < len(spec["head"][d_idx]):
+            hx, hy, _rot, hframe = spec["head"][d_idx][col]
+            is_isok = body.startswith("isok")
+            face_name = f"{body}_face0" if (head_dir / f"{body}_face0.png").is_file() else ("human_f_face0" if body.endswith("_f") else "human_face0")
+            heads = [face_name]
+            helm_choice = rng.choice([None, "helm_iron", "helm_black", "hood_leather"] if is_isok else [None, "helm_iron"])
+            if helm_choice:
+                h_prefix = body if is_isok else ("human_f" if body.endswith("_f") else "human")
+                hp = head_dir / f"{h_prefix}_{helm_choice}.png"
+                if hp.is_file():
+                    heads.append(f"{h_prefix}_{helm_choice}")
+                    head_tag = helm_choice
+            if body in ears_map and (helm_choice not in closed_helms):
+                ep = f"{ears_map[body]}{min(skin_idx, 3)}"
+                if (head_dir / f"{ep}.png").is_file():
+                    heads.append(ep)
+            for hn in heads:
+                him = load_img(head_dir / f"{hn}.png")
+                if him is None:
+                    continue
+                hs = him.height
+                if (int(hframe) + 1) * hs <= him.width:
+                    hsub = him.crop((int(hframe) * hs, 0, (int(hframe) + 1) * hs, hs))
+                    dx = int(round(fx + hx - hs / 2.0))
+                    dy = int(round(fy + hy - hs / 2.0))
+                    canvas.alpha_composite(hsub, (dx, dy))
+
+        alpha = canvas.getchannel("A")
+        hist = alpha.histogram()
+        half = sum(hist[1:255])
+        bb = alpha.getbbox()
+        checks += 1
+        if half > 0:
+            half_alpha_hits += 1
+            issues.append(f"combo {i} ({body}/{mode}/{anim}/{DIRS_8[d_idx]}/{head_tag}): {half} half-alpha px")
+        if bb is None:
+            issues.append(f"combo {i} ({body}/{mode}/{anim}/{DIRS_8[d_idx]}): empty composite")
+            continue
+        if bb[0] == 0 or bb[1] == 0 or bb[2] == cell or bb[3] == cell:
+            edge_clip_hits += 1
+        # Check isolated 1px detached specks on composite.
+        adata = alpha.tobytes()
+        specks = 0
+        for y in range(bb[1], bb[3]):
+            for x in range(bb[0], bb[2]):
+                if not adata[y * cell + x]:
+                    continue
+                nb = 0
+                for dy in (-1, 0, 1):
+                    ny = y + dy
+                    if 0 <= ny < cell:
+                        for dx in (-1, 0, 1):
+                            if dx == 0 and dy == 0:
+                                continue
+                            nx = x + dx
+                            if 0 <= nx < cell and adata[ny * cell + nx]:
+                                nb += 1
+                if nb == 0:
+                    specks += 1
+        if specks > 0:
+            speck_hits += 1
+            if len(issues) < 25:
+                issues.append(f"combo {i} ({body}/{mode}/{anim}/{DIRS_8[d_idx]}): {specks} lone speck(s)")
+
+        if len(samples_for_sheet) < 16 and anim == "idle":
+            samples_for_sheet.append((f"{body}:{mode}:{DIRS_8[d_idx]}", canvas.copy()))
+        elif len(samples_for_sheet) < 16 and i >= n_combos - 16:
+            samples_for_sheet.append((f"{body}:{mode}:{DIRS_8[d_idx]}", canvas.copy()))
+
+    return {
+        "passed": half_alpha_hits == 0 and speck_hits == 0,
+        "combos_tested": n_combos,
+        "checks": checks,
+        "half_alpha_combos": half_alpha_hits,
+        "lone_speck_combos": speck_hits,
+        "edge_clip_combos": edge_clip_hits,
+        "issues": issues[:25],
+        "_samples": samples_for_sheet,
+    }
+
+
+def _monkey_skin_contrast(root: Path) -> dict:
+    """Monkey 3: Validate Monk 1-10 + ancestry skin tone ramps and floor contrast."""
+    audit = proportions.audit_skin_contrast(root)
+    issues = list(audit["warnings"])
+    rim_recs = {k: v["needs_collar_or_rim_on"] for k, v in audit["ramps"].items() if v["needs_collar_or_rim_on"]}
+    return {
+        "passed": len(issues) == 0,
+        "checks": audit["ramps_total"] * 4,
+        "ramps_total": audit["ramps_total"],
+        "monk_scales": audit["monk_scales"],
+        "floors": audit["floors"],
+        "rim_separation_notes": rim_recs,
+        "issues": issues,
+    }
+
+
+def _monkey_reference_pipeline(root: Path, rng: random.Random) -> dict:
+    """Monkey 4: Sample downloaded Wikimedia Commons plates -> 80x80 pixel-art studies."""
+    cat_path = root / "art_src/references/catalog.json"
+    if not cat_path.is_file():
+        return {"passed": False, "checks": 0, "issues": ["catalog.json missing; run fetch-refs"], "_studies": []}
+    val = reference_library.validate_catalog(root)
+    catalog = json.loads(cat_path.read_text(encoding="utf-8"))
+    entries = list(catalog.get("entries", []))
+    by_cat: dict[str, list[dict]] = {}
+    for e in entries:
+        by_cat.setdefault(e["category"], []).append(e)
+
+    sampled: list[dict] = []
+    for cat, items in sorted(by_cat.items()):
+        sampled.extend(rng.sample(items, min(2, len(items))))
+
+    issues: list[str] = []
+    if not val["ok"]:
+        issues.extend([f"missing:{m}" for m in val.get("missing_files", [])[:5]])
+        issues.extend([f"bad_license:{b}" for b in val.get("invalid_licenses", [])[:5]])
+
+    studies_for_sheet: list[tuple[str, object]] = []
+    checks = 0
+    for e in sampled:
+        p = root / e["local_path"]
+        checks += 1
+        im = reference_library.convert_plate_to_study_80(p)
+        alpha = im.getchannel("A")
+        hist = alpha.histogram()
+        half = sum(hist[1:255])
+        if half > 0:
+            issues.append(f"{e['id']}: {half} half-alpha px after conversion")
+        if alpha.getbbox() is None:
+            issues.append(f"{e['id']}: empty study after background removal")
+        else:
+            studies_for_sheet.append((e["id"], im))
+
+    return {
+        "passed": len(issues) == 0,
+        "checks": checks,
+        "catalog_total_plates": val["total_plates"],
+        "category_counts": val["category_counts"],
+        "sampled_converted": len(sampled),
+        "issues": issues[:20],
+        "_studies": studies_for_sheet,
+    }
+
+
+def _monkey_aseprite_engine(root: Path, rng: random.Random) -> dict:
+    """Monkey 5: Stress-test Aseprite CLI + Lua bridge + aseprite-mcp anatomy detectors with fault injection."""
+    exe = aseprite_cli.find_aseprite()
+    if not exe:
+        return {"passed": False, "checks": 0, "issues": ["Aseprite CLI not found"]}
+
+    checks = 0
+    issues: list[str] = []
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        # 5a. Build 3 diverse anatomy templates directly via Aseprite CLI Lua bridge.
+        for arch, skin in (("tall_slender", "mst_02"), ("heavy_stout", "mst_09"), ("anao", "anao_ruddy")):
+            out = td_path / f"tpl_{arch}.aseprite"
+            res = aseprite_cli.create_anatomy_template(out, archetype=arch, skin_ramp=skin, exe=exe)
+            checks += 1
+            if not res.get("ok"):
+                issues.append(f"anatomy_template {arch} failed: {res.get('stderr') or res.get('error')}")
+                continue
+            ins = aseprite_cli.inspect_file(out, exe=exe)
+            checks += 1
+            if not ins.get("ok") or ins["data"]["frames"] != 8:
+                issues.append(f"inspect {arch} mismatch: {ins}")
+
+        # 5b. Probe aseprite-mcp's own anatomy/lint detectors via uv inside C:\MCP\aseprite-mcp.
+        mcp_ok = False
+        mcp_detail = {}
+        if MCP_DIR.is_dir() and UV_EXE.is_file():
+            # Build clean + intentionally faulty 8-dir sheets to prove detectors catch real bugs.
+            from PIL import Image, ImageDraw
+            def mk(cx=40, feet=64, h=50, sh=14):
+                im = Image.new("RGBA", (80, 80), (0, 0, 0, 0))
+                d = ImageDraw.Draw(im)
+                top = feet - h
+                d.ellipse([cx - 5, top, cx + 5, top + 10], fill=(210, 160, 110, 255))
+                d.rectangle([cx - sh // 2, top + 11, cx + sh // 2, feet - 14], fill=(100, 110, 130, 255))
+                d.rectangle([cx - 5, feet - 13, cx + 5, feet], fill=(60, 50, 44, 255))
+                return im
+
+            clean = Image.new("RGBA", (80, 640), (0, 0, 0, 0))
+            for row in range(8):
+                clean.alpha_composite(mk(), (0, row * 80))
+            clean_p = td_path / "clean.png"
+            clean.save(clean_p)
+
+            faulty = clean.copy()
+            faulty.paste((0, 0, 0, 0), (0, 2 * 80, 80, 3 * 80))
+            faulty.alpha_composite(mk(feet=71, h=39, sh=28), (0, 2 * 80))
+            faulty_p = td_path / "faulty.png"
+            faulty.save(faulty_p)
+
+            # Also check live Alikhann human/skin0.png + isok_f/skin0.png through MCP coherence tool!
+            probe = f"""
+import asyncio, json
+from aseprite_mcp.tools import anatomy
+async def main():
+    c = json.loads(await anatomy.check_direction_coherence(r"{clean_p}", 8, cell_width=80, cell_height=80))
+    f = json.loads(await anatomy.check_direction_coherence(r"{faulty_p}", 8, cell_width=80, cell_height=80))
+    h = json.loads(await anatomy.check_direction_coherence(r"{root / 'assets/characters/human/skin0.png'}", 8, cell_width=80, cell_height=80))
+    i = json.loads(await anatomy.check_direction_coherence(r"{root / 'assets/characters/isok_f/skin0.png'}", 8, cell_width=80, cell_height=80))
+    print(json.dumps({{
+        "clean_coherent": c["coherent"],
+        "faulty_coherent": f["coherent"],
+        "faulty_warnings": len(f["warnings"]),
+        "human_summary": h["summary"],
+        "isok_f_summary": i["summary"],
+    }}))
+asyncio.run(main())
+"""
+            proc = subprocess.run(
+                [str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe],
+                capture_output=True, text=True, timeout=60,
+            )
+            checks += 1
+            if proc.returncode == 0 and proc.stdout.strip():
+                mcp_detail = json.loads(proc.stdout.strip().splitlines()[-1])
+                mcp_ok = bool(mcp_detail["clean_coherent"]) and not bool(mcp_detail["faulty_coherent"])
+                if not mcp_ok:
+                    issues.append(f"aseprite-mcp detector did not separate clean vs faulty: {mcp_detail}")
+            else:
+                issues.append(f"aseprite-mcp probe failed: {proc.stderr[-300:]}")
+        else:
+            issues.append("aseprite-mcp directory or uv.exe not found")
+
+    return {
+        "passed": len(issues) == 0,
+        "checks": checks,
+        "mcp_fault_injection_ok": mcp_ok,
+        "mcp_detail": mcp_detail,
+        "issues": issues,
+    }
+
+
+def _monkey_vfx_particles(root: Path, rng: random.Random) -> dict:
+    """Monkey 6: Audit live assets/fx/*.png + fuzz all 10 particle & 6 projectile presets via aseprite-mcp."""
+    from . import vfx_engine
+
+    live = vfx_engine.audit_project_vfx(root)
+    checks = live["total_sheets"]
+    issues: list[str] = []
+    if live["total_sheets"] < 10:
+        issues.append(f"Expected >= 10 live FX sheets, found {live['total_sheets']}")
+
+    mcp_ok = False
+    mcp_summary: dict = {}
+    if MCP_DIR.is_dir() and UV_EXE.is_file():
+        seed_base = rng.randint(1, 9999)
+        probe = f"""
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import vfx
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        pdir = Path(td)
+        ok_p = 0
+        ok_pr = 0
+        bad = []
+        for idx, preset in enumerate(sorted(vfx.PARTICLE_PRESETS)):
+            sz = [32, 48, 64][idx % 3]
+            fr = [5, 6, 8][idx % 3]
+            out = pdir / f"{{preset}}.png"
+            await vfx.generate_particle_vfx(str(out), preset=preset, width=sz, height=sz, frames=fr, seed={seed_base} + idx, overwrite=True)
+            aud = json.loads(await vfx.audit_vfx_sheet(str(out), max_colors=16))
+            if aud["valid"]:
+                ok_p += 1
+            else:
+                bad.append((preset, aud["warnings"]))
+        for idx, preset in enumerate(sorted(vfx.PROJECTILE_PRESETS)):
+            sz = [24, 32, 40][idx % 3]
+            fr = [4, 6, 8][idx % 3]
+            out = pdir / f"proj_{{preset}}.png"
+            await vfx.generate_projectile_vfx(str(out), preset=preset, width=sz, height=sz, frames=fr, seed={seed_base} + 100 + idx, overwrite=True)
+            aud = json.loads(await vfx.audit_vfx_sheet(str(out), max_colors=16, expect_loop=True))
+            if aud["valid"]:
+                ok_pr += 1
+            else:
+                bad.append((preset, aud["warnings"]))
+        # Fault injection: half-alpha + edge bleed must be flagged.
+        fault = Image.new("RGBA", (64, 32), (0, 0, 0, 0))
+        fault.putpixel((0, 0), (255, 120, 40, 128))
+        fault.putpixel((15, 15), (255, 255, 255, 255))
+        fp = pdir / "fault.png"
+        fault.save(fp)
+        faud = json.loads(await vfx.audit_vfx_sheet(str(fp), max_colors=8))
+        print(json.dumps({{
+            "particle_ok": ok_p,
+            "particle_total": len(vfx.PARTICLE_PRESETS),
+            "proj_ok": ok_pr,
+            "proj_total": len(vfx.PROJECTILE_PRESETS),
+            "fault_caught": not faud["valid"],
+            "bad": bad,
+        }}))
+
+asyncio.run(main())
+"""
+        proc = subprocess.run(
+            [str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe],
+            capture_output=True, text=True, timeout=90,
+        )
+        checks += 17
+        if proc.returncode == 0 and proc.stdout.strip():
+            mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+            mcp_ok = (
+                mcp_summary["particle_ok"] == mcp_summary["particle_total"]
+                and mcp_summary["proj_ok"] == mcp_summary["proj_total"]
+                and bool(mcp_summary["fault_caught"])
+            )
+            if not mcp_ok:
+                issues.append(f"VFX monkey failures: {mcp_summary}")
+        else:
+            issues.append(f"VFX probe failed: {proc.stderr[-300:]}")
+    else:
+        issues.append("aseprite-mcp or uv.exe not found")
+
+    return {
+        "passed": len(issues) == 0,
+        "checks": checks,
+        "live_sheets_audited": live["total_sheets"],
+        "live_half_alpha_report": live["half_alpha_sheets"],
+        "mcp_vfx_ok": mcp_ok,
+        "mcp_summary": mcp_summary,
+        "issues": issues,
+    }
+
+
+def _monkey_fencing_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 7: Audit 13 HEMA weapon archetypes + fuzz aseprite-mcp fencing.py smears & fault injection."""
+    from . import fencing_engine
+
+    qa = fencing_engine.audit_fencing_qa(root, run_mcp_studies=False)
+    checks = qa["tip_points_projected"] + qa["rear_occlusion_checks"] + qa["held_sprite_parity"]["weapons_checked"]
+    issues = list(qa["kinetic_issues"]) + list(qa["arc_issues"])
+    if not qa["distinctness"]["all_distinct"]:
+        issues.append(f"Closest weapon pair too similar: {qa['distinctness']}")
+    if qa["weight_tempo"]["inversions"]:
+        issues.append(f"Weight/tempo inversions: {qa['weight_tempo']['inversions']}")
+
+    mcp_ok = False
+    mcp_summary: dict = {}
+    if MCP_DIR.is_dir() and UV_EXE.is_file():
+        probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import fencing
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        pdir = Path(td)
+        ok_s = 0
+        bad = []
+        for idx, style in enumerate(sorted(fencing.WEAPON_SMEARS)):
+            sz = [48, 64][idx % 2]
+            fr = [5, 6][idx % 2]
+            out = pdir / f"{style}.png"
+            meta = json.loads(await fencing.generate_weapon_smear(str(out), weapon_style=style, width=sz, height=sz, frames=fr, overwrite=True))
+            aud = json.loads(await fencing.audit_attack_motion(str(out), attack_type=meta["move_type"], max_colors=16))
+            if aud["valid"]:
+                ok_s += 1
+            else:
+                bad.append((style, aud["warnings"]))
+        # Fault injection: half-alpha + edge bleed + non-dissipating tail.
+        fault = Image.new("RGBA", (96, 32), (0, 0, 0, 0))
+        fault.putpixel((0, 0), (255, 220, 120, 128))
+        for y in range(4, 28):
+            for x in range(68, 92):
+                fault.putpixel((x, y), (255, 255, 255, 255))
+        fp = pdir / "fault.png"
+        fault.save(fp)
+        faud = json.loads(await fencing.audit_attack_motion(str(fp), attack_type="slash", max_colors=12))
+        print(json.dumps({"smears_ok": ok_s, "smears_total": len(fencing.WEAPON_SMEARS), "fault_caught": not faud["valid"], "bad": bad}))
+
+asyncio.run(main())
+"""
+        proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=90)
+        checks += 11
+        if proc.returncode == 0 and proc.stdout.strip():
+            mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+            mcp_ok = mcp_summary["smears_ok"] == mcp_summary["smears_total"] and bool(mcp_summary["fault_caught"])
+            if not mcp_ok:
+                issues.append(f"Fencing MCP smear failures: {mcp_summary}")
+        else:
+            issues.append(f"Fencing MCP probe failed: {proc.stderr[-300:]}")
+    else:
+        issues.append("aseprite-mcp or uv.exe not found")
+
+    return {
+        "passed": len(issues) == 0,
+        "checks": checks,
+        "archetypes": qa["archetypes_count"],
+        "min_distinctness": qa["distinctness"]["min_pairwise_distance"],
+        "closest_pair": qa["distinctness"]["closest_pair"],
+        "mcp_fencing_ok": mcp_ok,
+        "mcp_summary": mcp_summary,
+        "issues": issues[:20],
+    }
+
+
+def _render_chaos_sheet(
+    root: Path,
+    out_dir: Path,
+    comp_samples: list[tuple[str, object]],
+    ref_studies: list[tuple[str, object]],
+) -> tuple[Path, Path]:
+    from PIL import Image, ImageDraw
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cell = 80
+    scale = 2
+    tile = cell * scale
+    cols = 8
+    rows_comp = 2
+    rows_skin = 1
+    rows_ref = 1
+    sheet_w = cols * tile + 20
+    sheet_h = (rows_comp * (tile + 18)) + 132 + (rows_ref * (tile + 26)) + 36
+    canvas = Image.new("RGBA", (sheet_w, sheet_h), (18, 15, 22, 255))
+    draw = ImageDraw.Draw(canvas)
+
+    # Section 1: Chaos composite characters over Trov floor.
+    floor_im = None
+    fp = root / "art_src/tex_floor_trove.png"
+    if fp.is_file():
+        with Image.open(fp) as fraw:
+            floor_im = fraw.convert("RGBA")
+
+    draw.text((10, 6), "Macaquinhos do Caos — Composicoes Aleatorias (2x)", fill=(235, 184, 94, 255))
+    for idx, (label, spr) in enumerate(comp_samples[:16]):
+        r, c = divmod(idx, cols)
+        ox = 10 + c * tile
+        oy = 22 + r * (tile + 18)
+        if floor_im is not None:
+            for ty in range(0, tile, floor_im.height):
+                for tx in range(0, tile, floor_im.width):
+                    crop = floor_im.crop((0, 0, min(floor_im.width, tile - tx), min(floor_im.height, tile - ty)))
+                    canvas.alpha_composite(crop, (ox + tx, oy + ty))
+        else:
+            draw.rectangle([ox, oy, ox + tile, oy + tile], fill=(42, 46, 38, 255))
+        spr_2x = spr.resize((tile, tile), Image.Resampling.NEAREST)
+        canvas.alpha_composite(spr_2x, (ox, oy))
+        draw.text((ox + 2, oy + tile + 2), label[:22], fill=(220, 212, 196, 255))
+
+    # Section 2: Monk Skin Tone 1-10 ramps on Trov, Sewer, and Chapel floor strips.
+    sy = 22 + rows_comp * (tile + 18) + 10
+    draw.text((10, sy), "Escala Monk MST-01..10 (4 tons) sobre pisos: Trov / Esgotos / Capela", fill=(235, 184, 94, 255))
+    sy += 26
+    floor_paths = [("Trov", root / "art_src/tex_floor_trove.png"), ("Esg", root / "art_src/tex_floor_sewer.png"), ("Cap", root / "art_src/tex_floor_chapel.png")]
+    monk_ids = [f"mst_{i:02d}" for i in range(1, 11)]
+    swatch_w = (sheet_w - 20) // 10
+    for fi, (fname, fpath) in enumerate(floor_paths):
+        fy0 = sy + fi * 30
+        if fpath.is_file():
+            with Image.open(fpath) as fl:
+                fl_rgba = fl.convert("RGBA")
+                for tx in range(10, sheet_w - 10, fl_rgba.width):
+                    cw = min(fl_rgba.width, sheet_w - 10 - tx)
+                    canvas.alpha_composite(fl_rgba.crop((0, 0, cw, min(28, fl_rgba.height))), (tx, fy0))
+        for mi, mid in enumerate(monk_ids):
+            ramp = proportions.SKIN_TONE_RAMPS[mid]["ramp"]
+            mx = 10 + mi * swatch_w + 6
+            step_w = max(8, (swatch_w - 18) // 4)
+            for si, hx in enumerate(ramp):
+                rgb = proportions.hex_to_rgb(hx)
+                draw.rectangle([mx + si * step_w, fy0 + 5, mx + (si + 1) * step_w - 1, fy0 + 23], fill=(*rgb, 255))
+            if fi == 0:
+                draw.text((mx, fy0 - 11), mid.upper(), fill=(210, 200, 182, 255))
+
+    # Section 3: Wikimedia Commons reference -> 80x80 pixel-art study thumbnails.
+    ry = sy + 100
+    draw.text((10, ry), "Referencias Wikimedia Commons -> Estudos 80x80 (2x)", fill=(235, 184, 94, 255))
+    ry += 18
+    for idx, (rid, st_im) in enumerate(ref_studies[:cols]):
+        ox = 10 + idx * tile
+        draw.rectangle([ox, ry, ox + tile - 2, ry + tile - 2], fill=(32, 30, 38, 255))
+        canvas.alpha_composite(st_im.resize((tile, tile), Image.Resampling.NEAREST), (ox, ry))
+        draw.text((ox + 2, ry + tile + 2), rid, fill=(210, 200, 182, 255))
+
+    sheet_path = out_dir / "chaos_monkeys_sheet.png"
+    canvas.save(sheet_path, "PNG")
+    b64 = base64.b64encode(sheet_path.read_bytes()).decode("ascii")
+    html_path = out_dir / "chaos_lab.html"
+    html = f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Alikhann — Macaquinhos do Caos Lab</title>
+<style>
+  body {{ background:#121018; color:#e8dec8; font-family:system-ui,sans-serif; margin:20px; }}
+  h1 {{ color:#ebb85e; margin-bottom:6px; }}
+  .bar {{ display:flex; gap:10px; margin:12px 0; }}
+  button {{ background:#262130; color:#e8dec8; border:1px solid #8a6d3b; padding:6px 12px; cursor:pointer; }}
+  img {{ image-rendering:pixelated; display:block; border:1px solid #594a30; }}
+</style>
+</head>
+<body>
+<h1>Alikhann — Macaquinhos do Caos Lab</h1>
+<div class="bar">
+  <button onclick="setZ(0.5)">Escala 1x real</button>
+  <button onclick="setZ(1)">Escala 2x</button>
+  <button onclick="setZ(2)">Escala 4x</button>
+</div>
+<img id="s" src="data:image/png;base64,{b64}" width="{canvas.width}" height="{canvas.height}">
+<script>
+const el = document.getElementById('s'), W = {canvas.width}, H = {canvas.height};
+function setZ(k) {{ el.style.width = (W * k) + 'px'; el.style.height = (H * k) + 'px'; }}
+</script>
+</body>
+</html>
+"""
+    html_path.write_text(html, encoding="utf-8")
+    return sheet_path, html_path
+
+
+def _monkey_animatic_engine(root: Path, rng: random.Random) -> dict:
+    """Monkey 8: Fuzz 5 acting rigs, audit live assets/cine/*.png, and test aseprite-mcp animatic tools."""
+    from . import animatic_engine
+
+    issues: list[str] = []
+    checks = 0
+    for sid in ("lift_ally", "channel_ritual", "blasphemous_idle", "standoff_dolly", "ally_shield_brace"):
+        sd = animatic_engine.render_acting_scene(sid)
+        checks += sd["frames_count"]
+        if sd["nan_detected"]:
+            issues.append(f"{sid}: NaN detected in projected joint")
+        if sd["images"][0].size != (animatic_engine.W, animatic_engine.H):
+            issues.append(f"{sid}: bad frame size {sd['images'][0].size}")
+        if sid == "lift_ally":
+            checks += 1
+            if not sd["contact_dists_h"] or min(sd["contact_dists_h"]) > 0.45:
+                issues.append(f"lift_ally: contact distance too wide ({sd['contact_dists_h']})")
+        if sid == "channel_ritual":
+            checks += 1
+            if len(sd["arcane_heights"]) < 2 or sd["arcane_heights"][-1] <= sd["arcane_heights"][0]:
+                issues.append(f"channel_ritual: arcane orb did not rise ({sd['arcane_heights']})")
+
+    cine = animatic_engine.audit_existing_cine(root)
+    checks += cine["summary"]["total"]
+    if cine["summary"]["total"] < 5:
+        issues.append(f"Expected >= 5 live cine plates, found {cine['summary']['total']}")
+
+    mcp_ok = False
+    mcp_summary: dict = {}
+    if MCP_DIR.is_dir() and UV_EXE.is_file():
+        probe = f"""
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image, ImageDraw
+from aseprite_mcp.tools import animatic
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        pdir = Path(td)
+        sb = pdir / "sb.aseprite"
+        r1 = json.loads(await animatic.create_animatic_storyboard(str(sb), [{{"name":"a","frames":2}},{{"name":"b","frames":2}}], width=320, height=180, overwrite=True))
+        src = pdir / "src"
+        src.mkdir()
+        for i in range(3):
+            im = Image.new("RGB", (640, 360), (18, 26, 44))
+            dr = ImageDraw.Draw(im)
+            dr.rectangle([0, 180, 640, 360], fill=(32, 42, 60))
+            ox = 200 + i * 80
+            dr.ellipse([ox-30, 130, ox+30, 190], fill=(95, 240, 230))
+            im.save(src / f"{{i+1:03d}}.png")
+        ase = pdir / "pix.aseprite"
+        stp = pdir / "pix_strip.png"
+        r2 = json.loads(await animatic.pixelize_render_sequence(str(src), str(ase), width=320, height=180, colors=24, dither="bayer", export_strip=str(stp), overwrite=True))
+        aud = json.loads(await animatic.audit_animatic_film(str(stp), frame_count=3, max_colors=32))
+        bad = Image.new("RGB", (300, 170), (0, 0, 0))
+        px = bad.load()
+        for y in range(170):
+            for x in range(300):
+                px[x, y] = ((x*7)%255, (y*11)%255, ((x+y)*5)%255)
+        bp = pdir / "bad.png"
+        bad.save(bp)
+        faud = json.loads(await animatic.audit_animatic_film(str(bp), expected_width=320, expected_height=180, max_colors=48))
+        print(json.dumps({{
+            "sb_ok": bool(r1.get("ok")),
+            "pix_ok": bool(r2.get("ok")),
+            "aud_valid": bool(aud.get("valid")),
+            "fault_caught": not faud.get("valid"),
+        }}))
+
+asyncio.run(main())
+"""
+        proc = subprocess.run(
+            [str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe],
+            capture_output=True, text=True, timeout=90,
+        )
+        checks += 4
+        if proc.returncode == 0 and proc.stdout.strip():
+            mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+            mcp_ok = all(bool(mcp_summary.get(k)) for k in ("sb_ok", "pix_ok", "aud_valid", "fault_caught"))
+            if not mcp_ok:
+                issues.append(f"Animatic MCP probe failed: {mcp_summary}")
+        else:
+            issues.append(f"Animatic probe failed: {proc.stderr[-300:]}")
+    else:
+        issues.append("aseprite-mcp or uv.exe not found")
+
+    return {
+        "passed": len(issues) == 0,
+        "checks": checks,
+        "live_cine_plates": cine["summary"]["total"],
+        "live_cine_valid": cine["summary"]["valid"],
+        "mcp_animatic_ok": mcp_ok,
+        "mcp_summary": mcp_summary,
+        "issues": issues,
+    }
+
+
+def _monkey_combat_physics(root: Path, rng: random.Random) -> dict:
+    """Monkey 9: Verify weapon gravity/inertia order, choked axe, wall-clang, boxing IK, finite quiver/slots & impact FX."""
+    from . import combat_physics_engine as cpe
+
+    issues: list[str] = []
+    gm = {k: cpe.compute_gravity_metrics(v) for k, v in cpe.WEAPON_PHYSICS.items()}
+    checks = len(gm)
+
+    # Inertia ordering checks
+    if not (gm["espada_gigante"]["inertia_kgm2"] > gm["montante"]["inertia_kgm2"] > gm["espada_1m"]["inertia_kgm2"] > gm["adaga_cqc"]["inertia_kgm2"] > gm["monge_boxe"]["inertia_kgm2"]):
+        issues.append("Unexpected sword/dagger/boxing inertia ordering")
+    if not (gm["machado_enforcado"]["inertia_kgm2"] < gm["machado_2m_cabo"]["inertia_kgm2"] * 0.45):
+        issues.append(f"Choked axe inertia too high vs 2H full haft: {gm['machado_enforcado']['inertia_kgm2']} vs {gm['machado_2m_cabo']['inertia_kgm2']}")
+    checks += 2
+
+    # Dark Souls wall-clang checks in 44px corridor
+    wc = cpe.simulate_wall_clang()
+    if not wc["espada_gigante"]["44"]["clanged"] or wc["adaga_cqc"]["44"]["clanged"] or wc["monge_boxe"]["44"]["clanged"]:
+        issues.append("Wall-clang corridor 44px invariant failed")
+    checks += 3
+
+    # Finite quiver & Pathfinder spell slots
+    arch = cpe.simulate_archery_draw()
+    magic = cpe.simulate_spell_economy()
+    if not arch["quiver_test"]["blocked_when_empty"]:
+        issues.append("Quiver failed to block empty bow shot")
+    if not magic["spam_blocked"]:
+        issues.append("Spell economy failed to block exhausted spell slot")
+    checks += 2
+
+    # Boxing IK poses NaN check
+    bmoves = cpe.build_boxing_moves(root)
+    K = cpe._load_rig(root)
+    for mname, poses in bmoves.items():
+        gposes = cpe.apply_gravity_curve(poses, 0.25, 0.10)
+        for p in gposes:
+            J, _ = K.solve(p, K.HUMAN)
+            for xy in J.values():
+                if not all(math.isfinite(float(v)) for v in xy):
+                    issues.append(f"NaN in boxing move {mname}")
+            checks += 1
+
+    # Fuzz aseprite-mcp new smears + impact FX presets
+    mcp_ok = False
+    mcp_summary: dict = {}
+    if MCP_DIR.is_dir() and UV_EXE.is_file():
+        probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import fencing
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        ok_s = 0
+        for s in ("boxing_jab", "boxing_hook", "katana_iai", "axe_choked_hook"):
+            out = p / f"{s}.png"
+            m = json.loads(await fencing.generate_weapon_smear(str(out), weapon_style=s, width=64, height=64, frames=6, overwrite=True))
+            aud = json.loads(await fencing.audit_attack_motion(str(out), attack_type=m["move_type"], max_colors=16))
+            if aud["valid"]:
+                ok_s += 1
+        ok_i = 0
+        for fx in ("wall_clang", "boxing_ko", "dagger_crit", "axe_trip"):
+            out = p / f"{fx}.png"
+            await fencing.generate_impact_fx(str(out), impact_type=fx, width=48, height=48, frames=6, overwrite=True)
+            im = Image.open(out).convert("RGBA")
+            if all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+                ok_i += 1
+        print(json.dumps({"smears_ok": ok_s, "impacts_ok": ok_i}))
+
+asyncio.run(main())
+"""
+        proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=90)
+        checks += 8
+        if proc.returncode == 0 and proc.stdout.strip():
+            mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+            mcp_ok = mcp_summary["smears_ok"] == 4 and mcp_summary["impacts_ok"] == 4
+            if not mcp_ok:
+                issues.append(f"Combat physics MCP probe failed: {mcp_summary}")
+        else:
+            issues.append(f"Combat physics probe failed: {proc.stderr[-300:]}")
+    else:
+        issues.append("aseprite-mcp or uv.exe not found")
+
+    return {
+        "passed": len(issues) == 0,
+        "checks": checks,
+        "mcp_combat_ok": mcp_ok,
+        "mcp_summary": mcp_summary,
+        "issues": issues,
+    }
+
+
+def _monkey_customization_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 10: Validate 72 distinct faces, 8 Kobold frills, 12 hairs, 12 accessories + aseprite-mcp head QA."""
+    from . import customization_engine as ce
+
+    issues: list[str] = []
+    checks = 0
+    # 1. Verify all 72 faces are pairwise distinct per species+gender.
+    for sp in ce.SPECIES_LIST:
+        for g in ce.GENDERS:
+            hashes = set()
+            for st in ce.FACE_STYLES:
+                im = ce.generate_face_strip(sp, g, st)
+                checks += 1
+                if im.size != (448, 56):
+                    issues.append(f"{sp}_{g}_{st}: bad size {im.size}")
+                if not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+                    issues.append(f"{sp}_{g}_{st}: half-alpha")
+                hashes.add(im.tobytes())
+            if len(hashes) != len(ce.FACE_STYLES):
+                issues.append(f"{sp}_{g}: duplicate face styles ({len(hashes)}/{len(ce.FACE_STYLES)})")
+
+    # 2. Verify all 8 Kobold frills & 10 tintable hairs are pure grayscale, binary alpha, 448x56.
+    for fid in ce.KOBOLD_FRILLS:
+        im = ce.generate_kobold_frill(fid)
+        checks += 1
+        if im.size != (448, 56):
+            issues.append(f"{fid}: bad size")
+        px = im.load()
+        for y in range(56):
+            for x in range(448):
+                r, g, b, a = px[x, y]
+                if a not in (0, 255) or (a > 0 and not (r == g == b)):
+                    issues.append(f"{fid}: bad alpha/grayscale at ({x},{y})")
+                    break
+            else:
+                continue
+            break
+
+    for hid in ce.NEW_HAIRS:
+        im = ce.generate_hair_or_cap(hid)
+        checks += 1
+        if im.size != (448, 56) or not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+            issues.append(f"{hid}: bad size or alpha")
+    for aid in ce.NEW_ACCESSORIES:
+        im = ce.generate_accessory(aid)
+        checks += 1
+        if im.size != (448, 56) or not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+            issues.append(f"{aid}: bad size or alpha")
+
+    # 3. Call aseprite-mcp customization.audit_head_strip + fault injection.
+    mcp_ok = False
+    mcp_summary: dict = {}
+    if MCP_DIR.is_dir() and UV_EXE.is_file():
+        probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image, ImageDraw
+from aseprite_mcp.tools import customization
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        ok_im = Image.new("RGBA", (448, 56), (0, 0, 0, 0))
+        d = ImageDraw.Draw(ok_im)
+        for i in range(8):
+            d.ellipse([i*56+21, 20, i*56+35, 34], fill=(140,140,140,255), outline=(30,30,30,255))
+        op = p / "ok.png"; ok_im.save(op)
+        bad_im = ok_im.copy(); bad_im.putpixel((28, 28), (200, 80, 60, 128))
+        bp = p / "bad.png"; bad_im.save(bp)
+        r1 = json.loads(await customization.audit_head_strip(str(op), check_grayscale=True, check_symmetry=True))
+        r2 = json.loads(await customization.audit_head_strip(str(bp), check_grayscale=True))
+        print(json.dumps({"ok_valid": r1["valid"], "fault_caught": not r2["valid"]}))
+
+asyncio.run(main())
+"""
+        proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=60)
+        checks += 2
+        if proc.returncode == 0 and proc.stdout.strip():
+            mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+            mcp_ok = bool(mcp_summary.get("ok_valid")) and bool(mcp_summary.get("fault_caught"))
+            if not mcp_ok:
+                issues.append(f"Customization MCP probe failed: {mcp_summary}")
+        else:
+            issues.append(f"Customization probe failed: {proc.stderr[-300:]}")
+    else:
+        issues.append("aseprite-mcp or uv.exe not found")
+
+    return {"passed": len(issues) == 0, "checks": checks, "mcp_customization_ok": mcp_ok, "mcp_summary": mcp_summary, "issues": issues}
+
+
+def _monkey_chaos_arena(root: Path, rng: random.Random) -> dict:
+    """Monkey 11: Fuzz 16-fighter combinatorial roster across all 9 species + aseprite-mcp lighting.py relighting & diorama."""
+    from . import chaos_arena_engine as cae
+
+    issues: list[str] = []
+    roster = cae.forge_chaos_roster(root, seed=rng.randint(1, 9999), count=16)
+    checks = len(roster)
+    species_seen = {r["species"] for r in roster}
+    if len(species_seen) != 9:
+        issues.append(f"Expected 9 species in roster, got {len(species_seen)}")
+    sigs = {(r["species"], r["gender"], r["face"], r["frill"], r["hair"], r["acc"], r["weapon"]) for r in roster}
+    if len(sigs) != len(roster):
+        issues.append("Duplicate fighters found in chaos roster")
+    for r in roster[:4]:
+        im = cae.render_fighter_sprite(root, r, dir_idx=0, canvas_sz=84)
+        checks += 1
+        if im.size != (84, 84) or not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+            issues.append(f"{r['id']}: bad fighter sprite size/alpha")
+
+    mcp_ok = False
+    mcp_summary: dict = {}
+    if MCP_DIR.is_dir() and UV_EXE.is_file():
+        probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image, ImageDraw
+from aseprite_mcp.tools import lighting
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        sp = p / "sp.png"
+        im = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rectangle([18, 12, 30, 42], fill=(140, 146, 162, 255), outline=(22, 18, 24, 255))
+        im.save(sp)
+        lit = p / "lit.png"
+        await lighting.apply_pixel_lighting(str(sp), str(lit), lights=[{"x":4,"y":20,"color":"#ffb458","radius":40,"intensity":1.6}], cast_shadow={"dx":4,"dy":0,"squash":0.35}, overwrite=True)
+        lim = Image.open(lit).convert("RGBA")
+        bin_ok = all(a in (0, 255) for a in lim.getchannel("A").tobytes())
+        luma_ok = sum(lim.getpixel((19, 24))[:3]) > sum(lim.getpixel((29, 24))[:3])
+        dio = p / "dio.png"
+        r2 = json.loads(await lighting.compose_battle_diorama(str(dio), sprites=[{"path":str(sp),"x":110,"y":142},{"path":str(sp),"x":210,"y":142,"flip_x":True}], lights=[{"x":60,"y":100,"color":"#ff9642","radius":140,"intensity":1.4}], overwrite=True))
+        print(json.dumps({"bin_ok": bin_ok, "luma_ok": luma_ok, "dio_ok": bool(r2.get("ok"))}))
+
+asyncio.run(main())
+"""
+        proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=60)
+        checks += 3
+        if proc.returncode == 0 and proc.stdout.strip():
+            mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+            mcp_ok = all(bool(mcp_summary.get(k)) for k in ("bin_ok", "luma_ok", "dio_ok"))
+            if not mcp_ok:
+                issues.append(f"Lighting MCP probe failed: {mcp_summary}")
+        else:
+            issues.append(f"Lighting probe failed: {proc.stderr[-300:]}")
+    else:
+        issues.append("aseprite-mcp or uv.exe not found")
+
+    return {"passed": len(issues) == 0, "checks": checks, "mcp_lighting_ok": mcp_ok, "mcp_summary": mcp_summary, "issues": issues}
+
+
+def _monkey_dwarf_craft_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 12: Verify Warcraft/LOTR heroic dwarf proportions, 8 monumental grayscale beards, 8 sculpted faces & 8-dir bodies."""
+    from . import dwarf_craft_engine as dce
+
+    issues: list[str] = []
+    checks = 0
+
+    # 1. Proportions invariants: dwarf shoulders massively wider than human, female NOT shrunken thin human.
+    hm = proportions.BODY_ARCHETYPES["humano"]
+    dm = proportions.BODY_ARCHETYPES["dwarf_heroic_m"]
+    df = proportions.BODY_ARCHETYPES["dwarf_heroic_f"]
+    di = proportions.BODY_ARCHETYPES["dwarf_ironbreaker"]
+    checks += 4
+    if not (dm["shw"] >= 0.20 and dm["shoulder_width_px"] >= 21 and dm["shw"] > hm["shw"] * 1.5):
+        issues.append(f"dwarf_heroic_m shoulders too narrow: {dm['shw']} / {dm['shoulder_width_px']}px")
+    if not (df["shw"] >= 0.175 and df["shoulder_width_px"] >= 19 and df["shw"] > hm["shw"] * 1.3):
+        issues.append(f"dwarf_heroic_f shoulders too narrow (looks shrunken human?): {df['shw']}")
+    if not (di["shw"] >= dm["shw"]):
+        issues.append("dwarf_ironbreaker should be at least as broad as dwarf_heroic_m")
+
+    # 2. Validate 8 monumental beards (448x56, binary alpha, pure grayscale, distinct, chest height >= 16px in S).
+    beard_hashes = set()
+    for bid in dce.DWARF_BEARDS:
+        bim = dce.generate_dwarf_beard(bid)
+        checks += 1
+        if bim.size != (448, 56):
+            issues.append(f"{bid}: bad size {bim.size}")
+        px = bim.load()
+        for y in range(56):
+            for x in range(448):
+                r, g, b, a = px[x, y]
+                if a not in (0, 255) or (a > 0 and not (r == g == b)):
+                    issues.append(f"{bid}: bad alpha/grayscale at ({x},{y})")
+                    break
+            else:
+                continue
+            break
+        s_crop = bim.crop((0, 0, 56, 56)).getchannel("A").getbbox()
+        if not s_crop or (s_crop[3] - s_crop[1]) < 16:
+            issues.append(f"{bid}: beard too short in S ({s_crop})")
+        beard_hashes.add(bim.tobytes())
+    if len(beard_hashes) != len(dce.DWARF_BEARDS):
+        issues.append(f"Duplicate dwarf beards ({len(beard_hashes)}/{len(dce.DWARF_BEARDS)})")
+
+    # 3. Validate 8 sculpted faces (4M + 4F, 448x56, binary alpha, distinct).
+    face_hashes = set()
+    for g in ("m", "f"):
+        for st in dce.DWARF_FACE_STYLES:
+            fim = dce.generate_dwarf_face(g, st)
+            checks += 1
+            if fim.size != (448, 56) or not all(a in (0, 255) for a in fim.getchannel("A").tobytes()):
+                issues.append(f"anao_{g}_{st}: bad size/alpha")
+            face_hashes.add(fim.tobytes())
+    if len(face_hashes) != 8:
+        issues.append(f"Duplicate dwarf faces ({len(face_hashes)}/8)")
+
+    # 4. Validate 8-dir heroic dwarf body sheets (640x80, binary alpha, measured shoulder width > human).
+    bm = dce.build_dwarf_body_sheet("m")
+    bf = dce.build_dwarf_body_sheet("f")
+    checks += 2
+    for lbl, bsheet in (("anao_heroico_m", bm), ("anao_heroico_f", bf)):
+        if bsheet.size != (640, 80) or not all(a in (0, 255) for a in bsheet.getchannel("A").tobytes()):
+            issues.append(f"{lbl}: bad size/alpha")
+    m_shw = dce._measure_shoulder_width(bm, dir_idx=0)
+    f_shw = dce._measure_shoulder_width(bf, dir_idx=0)
+    if m_shw < 24 or f_shw < 20:
+        issues.append(f"Body pixel shoulder span too narrow: M={m_shw}px, F={f_shw}px")
+
+    return {"passed": len(issues) == 0, "checks": checks, "measured_m_px": m_shw, "measured_f_px": f_shw, "issues": issues}
+
+
+def _monkey_pixel_craft_detail(root: Path, rng: random.Random) -> dict:
+    """Monkey 13: Probe aseprite-mcp detail.py (analyze_pixel_craft_quality + refine_pixel_craft sel-out + fault injection)."""
+    issues: list[str] = []
+    checks = 0
+    mcp_summary: dict = {}
+    if not (MCP_DIR.is_dir() and UV_EXE.is_file()):
+        return {"passed": False, "checks": 1, "issues": ["aseprite-mcp or uv.exe not found"]}
+
+    probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image, ImageDraw
+from aseprite_mcp.tools import detail
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        bad = p / "bad.png"
+        im = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rectangle([12, 10, 35, 38], fill=(160, 120, 96, 255), outline=(0, 0, 0, 255))
+        im.save(bad)
+        flat_out = p / "refined.png"
+        ase_out = p / "refined.aseprite"
+        r_ref = json.loads(await detail.refine_pixel_craft(str(bad), str(flat_out), light_dir="top_left", overwrite=True))
+        r_ase = json.loads(await detail.refine_pixel_craft(str(bad), str(ase_out), light_dir="top_left", overwrite=True))
+        im.putpixel((20, 20), (255, 0, 255, 128))
+        im.putpixel((24, 24), (10, 250, 10, 255))
+        im.save(bad)
+        r_fault = json.loads(await detail.analyze_pixel_craft_quality(str(bad)))
+        with Image.open(flat_out) as rim:
+            bin_ok = all(a in (0, 255) for a in rim.convert("RGBA").getchannel("A").tobytes())
+        print(json.dumps({
+            "fault_caught": not r_fault["valid"],
+            "score_improved": r_ref["after_score"] > r_ref["before_score"],
+            "sel_out_pos": r_ref["after_metrics"]["sel_out_ratio"] > 0.0,
+            "bin_ok": bin_ok,
+            "ase_ok": bool(r_ase["ok"]) and ase_out.is_file(),
+            "before": r_ref["before_score"],
+            "after": r_ref["after_score"],
+        }))
+
+asyncio.run(main())
+"""
+    proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=60)
+    checks += 5
+    if proc.returncode == 0 and proc.stdout.strip():
+        mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+        ok = all(bool(mcp_summary.get(k)) for k in ("fault_caught", "score_improved", "sel_out_pos", "bin_ok", "ase_ok"))
+        if not ok:
+            issues.append(f"detail.py MCP probe failed: {mcp_summary}")
+    else:
+        issues.append(f"detail.py probe crashed: {proc.stderr[-300:]}")
+    return {"passed": len(issues) == 0, "checks": checks, "mcp_summary": mcp_summary, "issues": issues}
+
+
+def _monkey_blood_bleed_poison_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 14: Fuzz aseprite-mcp 16+ Blood, Bleed, Poison & Ground-Decal Engine + real actor blood colors."""
+    from . import blood_engine as be
+
+    issues: list[str] = []
+    colors = be.extract_actor_blood_colors(root)
+    checks = len(colors)
+    if len(colors) < 4:
+        issues.append(f"Expected >= 4 distinct real blood colors from actors.json, got {len(colors)}")
+
+    mcp_summary: dict = {}
+    if not (MCP_DIR.is_dir() and UV_EXE.is_file()):
+        return {"passed": False, "checks": checks + 1, "issues": ["aseprite-mcp or uv.exe not found"]}
+
+    probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import blood
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        fx_ok = 0
+        for et, tm in (("arterial_spray", "crimson"), ("bleed_rupture", "crimson"), ("poison_bubbles", "venom"), ("poison_blood_mix", "crimson")):
+            fp = p / f"{et}.png"
+            await blood.generate_blood_fx(str(fp), effect_type=et, width=64, height=64, frames=6, tint_mode=tm, overwrite=True)
+            aud = json.loads(await blood.audit_blood_fx(str(fp), expected_frames=6, cell_width=64, cell_height=64, max_colors=24))
+            if aud["valid"]:
+                fx_ok += 1
+        gp = p / "gray.png"
+        await blood.generate_blood_fx(str(gp), effect_type="bleed_rupture", frames=4, tint_mode="grayscale", overwrite=True)
+        g_aud = json.loads(await blood.audit_blood_fx(str(gp), expected_frames=4, cell_width=64, cell_height=64, check_grayscale=True))
+        dp = p / "pool.png"
+        await blood.generate_ground_decal(str(dp), decal_type="blood_pool", width=64, height=48, frames=4, overwrite=True)
+        d_aud = json.loads(await blood.audit_blood_fx(str(dp), expected_frames=4, cell_width=64, cell_height=48))
+        ase = p / "spray.aseprite"
+        r_ase = json.loads(await blood.generate_blood_fx(str(ase), effect_type="crit_execution", frames=4, overwrite=True))
+        # Fault injection: half-alpha + edge bleed + non-gray pixel
+        with Image.open(gp) as raw:
+            bad = raw.convert("RGBA")
+        bad.putpixel((12, 12), (240, 40, 40, 128))
+        bad.putpixel((0, 8), (200, 200, 200, 255))
+        bp = p / "bad.png"
+        bad.save(bp)
+        b_aud = json.loads(await blood.audit_blood_fx(str(bp), expected_frames=4, cell_width=64, cell_height=64, check_grayscale=True))
+        print(json.dumps({
+            "fx_ok": fx_ok,
+            "gray_ok": bool(g_aud["valid"]),
+            "decal_ok": bool(d_aud["valid"]),
+            "ase_ok": bool(r_ase["ok"]) and ase.is_file(),
+            "fault_caught": (not b_aud["valid"]) and b_aud["half_alpha_pixels"] >= 1 and b_aud["non_gray_pixels"] >= 1 and 1 in b_aud["edge_bleed_frames"],
+        }))
+
+asyncio.run(main())
+"""
+    proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=90)
+    checks += 8
+    if proc.returncode == 0 and proc.stdout.strip():
+        mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+        ok = mcp_summary.get("fx_ok") == 4 and all(bool(mcp_summary.get(k)) for k in ("gray_ok", "decal_ok", "ase_ok", "fault_caught"))
+        if not ok:
+            issues.append(f"blood.py MCP probe failed: {mcp_summary}")
+    else:
+        issues.append(f"blood.py probe crashed: {proc.stderr[-300:]}")
+    return {"passed": len(issues) == 0, "checks": checks, "actor_blood_colors": len(colors), "mcp_summary": mcp_summary, "issues": issues}
+
+
+def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: int = 120) -> dict:
+    rng = random.Random(seed)
+    out = out_dir or (root / "docs/art_reports")
+    out.mkdir(parents=True, exist_ok=True)
+
+    m1 = _monkey_rig_morphology(root, rng, rounds)
+    m2 = _monkey_equipment_composition(root, rng, rounds)
+    m3 = _monkey_skin_contrast(root)
+    m4 = _monkey_reference_pipeline(root, rng)
+    m5 = _monkey_aseprite_engine(root, rng)
+    m6 = _monkey_vfx_particles(root, rng)
+    m7 = _monkey_fencing_qa(root, rng)
+    m8 = _monkey_animatic_engine(root, rng)
+    m9 = _monkey_combat_physics(root, rng)
+    m10 = _monkey_customization_qa(root, rng)
+    m11 = _monkey_chaos_arena(root, rng)
+    m12 = _monkey_dwarf_craft_qa(root, rng)
+    m13 = _monkey_pixel_craft_detail(root, rng)
+    m14 = _monkey_blood_bleed_poison_qa(root, rng)
+
+    comp_samples = m2.pop("_samples", [])
+    ref_studies = m4.pop("_studies", [])
+    sheet_path, html_path = _render_chaos_sheet(root, out, comp_samples, ref_studies)
+
+    monkeys = {
+        "rig_morphology": m1,
+        "equipment_composition": m2,
+        "skin_contrast": m3,
+        "reference_pipeline": m4,
+        "aseprite_engine": m5,
+        "vfx_particles": m6,
+        "fencing_qa": m7,
+        "animatic_engine": m8,
+        "combat_physics": m9,
+        "customization_qa": m10,
+        "chaos_arena_lighting": m11,
+        "dwarf_craft_qa": m12,
+        "pixel_craft_detail": m13,
+        "blood_bleed_poison_qa": m14,
+    }
+    all_passed = all(m["passed"] for m in monkeys.values())
+    json_path = out / "chaos_report.json"
+    md_path = out / "chaos_report.md"
+
+    def _rel(path: Path) -> str:
+        try:
+            return str(path.resolve().relative_to(root.resolve())).replace("\\", "/")
+        except ValueError:
+            return str(path)
+
+    report = {
+        "seed": seed,
+        "rounds": rounds,
+        "status": "PASS" if all_passed else "ISSUES_FOUND",
+        "monkeys": monkeys,
+        "outputs": {
+            "json": _rel(json_path),
+            "md": _rel(md_path),
+            "sheet": _rel(sheet_path),
+            "lab_html": _rel(html_path),
+        },
+    }
+    json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    lines = [
+        "# Alikhann — Relatório dos Macaquinhos do Caos",
+        "",
+        f"- **Seed:** `{seed}` | **Rounds:** `{rounds}` | **Status:** **`{report['status']}`**",
+        "",
+        "| Macaquinho | Estado | Checagens | Problemas |",
+        "|---|---|---|---|",
+    ]
+    for k, v in monkeys.items():
+        lines.append(f"| `{k}` | {'PASS' if v['passed'] else 'WARN'} | {v['checks']} | {len(v['issues'])} |")
+    lines.append("")
+    for k, v in monkeys.items():
+        if v["issues"]:
+            lines.append(f"## Achados — `{k}`")
+            for iss in v["issues"]:
+                lines.append(f"- {iss}")
+            lines.append("")
+    if m3.get("rim_separation_notes"):
+        lines.append("## Notas de Contraste de Pele (Escala Monk MST-01..10)")
+        for rid, floors in m3["rim_separation_notes"].items():
+            lines.append(f"- `{rid}`: considerar gola clara ou rim highlight em {', '.join(floors)}")
+    md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return report

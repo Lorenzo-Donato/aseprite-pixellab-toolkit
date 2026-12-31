@@ -55,6 +55,94 @@ local function apply_alikhann_palette(spr)
   spr:setPalette(pal)
 end
 
+if mode == "anatomy_guide" then
+  local w = tonumber(app.params["width"]) or 80
+  local h = tonumber(app.params["height"]) or 80
+  local dirs = math.max(1, math.min(16, tonumber(app.params["directions"]) or 8))
+  local fig_h = tonumber(app.params["figure_height"]) or 50
+  local feet_y = tonumber(app.params["feet_y"]) or 64
+  local head_ratio = tonumber(app.params["head_ratio"]) or 0.21
+  local sh_w = tonumber(app.params["shoulder_width"]) or 14
+  local hip_w = tonumber(app.params["hip_width"]) or 10
+  local pal_csv = app.params["palette"] or ""
+  local labels_csv = app.params["tags"] or "S,SE,E,NE,N,NW,W,SW"
+  local labels = split_csv(labels_csv)
+
+  local spr = Sprite(w, h, ColorMode.RGB)
+  if pal_csv ~= "" then
+    local hex_list = split_csv(pal_csv)
+    local pal = Palette(#hex_list + 1)
+    pal:setColor(0, Color { r = 0, g = 0, b = 0, a = 0 })
+    for i, hx in ipairs(hex_list) do
+      local clean = hx:gsub("#", "")
+      local r = tonumber(clean:sub(1, 2), 16) or 0
+      local g = tonumber(clean:sub(3, 4), 16) or 0
+      local b = tonumber(clean:sub(5, 6), 16) or 0
+      pal:setColor(i, Color { r = r, g = g, b = b, a = 255 })
+    end
+    spr:setPalette(pal)
+  else
+    apply_alikhann_palette(spr)
+  end
+
+  local guide_layer = spr.layers[1]
+  guide_layer.name = "guide_anatomy"
+  guide_layer.opacity = 255
+  for _, lname in ipairs({"silhouette", "body", "clothing", "head", "detail"}) do
+    local nl = spr:newLayer()
+    nl.name = lname
+  end
+  for f = 2, dirs do
+    spr:newFrame()
+  end
+
+  local cx = math.floor(w / 2)
+  local crown_y = math.max(0, feet_y - fig_h)
+  local chin_y = math.min(h - 1, crown_y + math.max(2, math.floor(fig_h * head_ratio + 0.5)))
+  local sh_y = math.min(h - 1, chin_y + math.max(1, math.floor(fig_h * 0.04 + 0.5)))
+  local waist_y = math.min(h - 1, crown_y + math.floor(fig_h * 0.44 + 0.5))
+  local hip_y = math.min(h - 1, crown_y + math.floor(fig_h * 0.56 + 0.5))
+  local knee_y = math.min(h - 1, crown_y + math.floor(fig_h * 0.78 + 0.5))
+
+  local c_cyan = app.pixelColor.rgba(88, 224, 224, 220)
+  local c_gold = app.pixelColor.rgba(242, 198, 92, 230)
+  local c_rose = app.pixelColor.rgba(224, 112, 132, 220)
+  local c_soft = app.pixelColor.rgba(160, 178, 210, 180)
+
+  local function hline(im, x0, x1, y, col)
+    if y < 0 or y >= h then return end
+    for x = math.max(0, x0), math.min(w - 1, x1) do
+      im:putPixel(x, y, col)
+    end
+  end
+
+  local guide_img = Image(w, h, ColorMode.RGB)
+  for y = crown_y, math.min(h - 1, feet_y) do
+    if y % 2 == 0 and cx >= 0 and cx < w then
+      guide_img:putPixel(cx, y, c_soft)
+    end
+  end
+  hline(guide_img, cx - math.max(10, sh_w), cx + math.max(10, sh_w), feet_y, c_gold)
+  hline(guide_img, cx - 5, cx + 5, crown_y, c_cyan)
+  hline(guide_img, cx - 4, cx + 4, chin_y, c_cyan)
+  hline(guide_img, cx - math.floor(sh_w / 2), cx + math.floor(sh_w / 2), sh_y, c_rose)
+  hline(guide_img, cx - math.max(2, math.floor((sh_w + hip_w) * 0.22)), cx + math.max(2, math.floor((sh_w + hip_w) * 0.22)), waist_y, c_soft)
+  hline(guide_img, cx - math.floor(hip_w / 2), cx + math.floor(hip_w / 2), hip_y, c_cyan)
+  hline(guide_img, cx - 4, cx + 4, knee_y, c_soft)
+
+  for f = 1, dirs do
+    spr:newCel(guide_layer, spr.frames[f], guide_img:clone(), Point(0, 0))
+    local tname = labels[f] or ("dir_" .. f)
+    local t = spr:newTag(f, f)
+    t.name = tname
+  end
+  if out_path ~= "" then
+    spr:saveAs(out_path)
+  end
+  spr:close()
+  return
+end
+
 if mode == "new_template" then
   local w = tonumber(app.params["width"]) or 64
   local h = tonumber(app.params["height"]) or 64
