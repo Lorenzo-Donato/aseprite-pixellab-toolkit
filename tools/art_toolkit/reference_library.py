@@ -1,4 +1,4 @@
-"""Public-domain / open-license human anatomy, proportion & motion reference library.
+﻿"""Public-domain / open-license human anatomy, proportion & motion reference library.
 
 Queries the Wikimedia Commons MediaWiki API with strict open-license filtering
 (Public Domain / PD / CC0 / CC BY / CC BY-SA only), downloads curated study
@@ -29,12 +29,12 @@ CATEGORY_SPECS: list[dict] = [
         "name": "durer_proportions",
         "target": 12,
         "categories": [
-            "Category:Vier_bücher_von_menschlicher_proportion",
+            "Category:Vier_bÃ¼cher_von_menschlicher_proportion",
             "Category:Four_Books_on_Human_Proportion",
         ],
         "queries": [
-            "Albrecht Dürer human proportion book",
-            "Vier Bücher von menschlicher Proportion",
+            "Albrecht DÃ¼rer human proportion book",
+            "Vier BÃ¼cher von menschlicher Proportion",
         ],
     },
     {
@@ -108,7 +108,7 @@ CATEGORY_SPECS: list[dict] = [
         ],
         "queries": [
             "Talhoffer Fechtbuch longsword",
-            "Joachim Meyer Gründtliche Beschreibung Kunst des Fechtens",
+            "Joachim Meyer GrÃ¼ndtliche Beschreibung Kunst des Fechtens",
             "Paulus Hector Mair De Arte Athletica",
         ],
     },
@@ -174,7 +174,7 @@ CATEGORY_SPECS: list[dict] = [
         "categories": [
             "Category:Battle_axes",
             "Category:Halberds",
-            "Category:Zweihänder",
+            "Category:ZweihÃ¤nder",
         ],
         "queries": [
             "battle axe historical illustration",
@@ -946,6 +946,110 @@ def fetch_cavalry_refs(root: Path, per_category_cap: int = 6, delay_s: float = 0
     return out_cat
 
 
+DRAGON_REF_SPECS: list[dict] = [
+    {"name": "dragon_western", "prefix": "DRW", "categories": ["Category:Dragons in heraldry", "Category:Wyverns", "Category:Dragons in art", "Category:Lindworms"], "queries": ["medieval bestiary dragon illumination", "heraldic wyvern drawing", "Saint George dragon painting"], "tags": ["dragon", "western", "wyvern", "bestiary"]},
+    {"name": "dragon_eastern", "prefix": "DRE", "categories": ["Category:Chinese dragons", "Category:Japanese dragons", "Category:Dragons in Chinese art", "Category:Korean dragons"], "queries": ["Hokusai dragon woodblock", "Chinese dragon scroll painting Ming", "Nine Dragons scroll Chen Rong"], "tags": ["dragon", "eastern", "long", "ryu", "yong"]},
+    {"name": "big_beast_anatomy", "prefix": "BBA", "categories": ["Category:Bat skeletons", "Category:Komodo dragon", "Category:Crocodylus porosus", "Category:Pteranodon", "Category:Quetzalcoatlus"], "queries": ["bat wing skeleton anatomy", "pterosaur wing membrane reconstruction", "crocodile skull anatomy"], "tags": ["anatomy", "wing", "reptile", "pterosaur"]},
+]
+_DRAGON_BLOCK = ("signature", "title_page", "cover", "logo", "icon", "flag", "stamp", "coin", "map", "chart", "grave", "statue", "toy", "lego", "cosplay", "tattoo", "stadium", "parade", "lantern", "photograph of")
+
+
+def fetch_dragon_refs(root: Path, per_category_cap: int = 10, delay_s: float = 0.8) -> dict:
+    """Append open-license Wikimedia Commons plates for western/eastern dragons and big-beast anatomy.
+
+    Only public-domain / CC0 / CC BY(-SA) plates are stored; the catalog keeps author, license and description URL.
+    """
+    from PIL import Image
+
+    ref_root = root / "art_src/references"
+    cat_path = ref_root / "catalog.json"
+    existing = json.loads(cat_path.read_text(encoding="utf-8")) if cat_path.is_file() else {"entries": [], "category_counts": {}}
+    entries: list[dict] = list(existing.get("entries", []))
+    counts: dict[str, int] = dict(existing.get("category_counts", {}))
+    seen = {e["title"] for e in entries}
+
+    for spec in DRAGON_REF_SPECS:
+        cat = spec["name"]
+        cat_dir = ref_root / cat
+        cat_dir.mkdir(parents=True, exist_ok=True)
+        got = counts.get(cat, 0)
+        if got >= per_category_cap:
+            continue
+        candidates: list[str] = []
+        for wcat in spec["categories"]:
+            try:
+                candidates.extend(_fetch_category_members(wcat, limit=24))
+                time.sleep(delay_s)
+            except Exception:
+                pass
+        for q in spec["queries"]:
+            try:
+                candidates.extend(_search_files(q, limit=14))
+                time.sleep(delay_s)
+            except Exception:
+                pass
+        uniq: list[str] = []
+        for t in candidates:
+            tl = t.lower()
+            if t in seen or t in uniq or any(b in tl for b in _DRAGON_BLOCK):
+                continue
+            if tl.endswith((".jpg", ".jpeg", ".png")):
+                uniq.append(t)
+        try:
+            infos = _fetch_image_infos(uniq[:60], thumb_width=800)
+        except Exception:
+            infos = []
+        for info in infos:
+            if got >= per_category_cap:
+                break
+            url = info["thumb_url"]
+            ext = ".png" if ".png" in url.lower().split("?")[0] else ".jpg"
+            dest = cat_dir / _safe_slug(info["title"], got + 1, ext)
+            if dest.exists() and dest.stat().st_size > 512:
+                ok, nbytes, sha = True, dest.stat().st_size, hashlib.sha256(dest.read_bytes()).hexdigest()
+            else:
+                ok, nbytes, sha = _download(url, dest)
+                time.sleep(delay_s)
+            if not ok:
+                continue
+            try:
+                with Image.open(dest) as im:
+                    w, h = im.size
+                    if min(w, h) < 160:
+                        dest.unlink(missing_ok=True)
+                        continue
+            except Exception:
+                dest.unlink(missing_ok=True)
+                continue
+            seen.add(info["title"])
+            got += 1
+            entries.append({
+                "id": f"{spec['prefix']}-{got:02d}",
+                "category": cat,
+                "title": info["title"],
+                "author": info["author"],
+                "date": info["date"],
+                "license": info["license"],
+                "description_url": info["description_url"],
+                "thumb_url": url,
+                "local_path": str(dest.relative_to(root)).replace("\\", "/"),
+                "width": w,
+                "height": h,
+                "bytes": nbytes,
+                "sha256": sha,
+                "tags": [cat, *spec["tags"], info["mime"]],
+            })
+        counts[cat] = got
+
+    out_cat = {
+        "source": "Wikimedia Commons (public domain / open license only)",
+        "total_plates": len(entries),
+        "category_counts": counts,
+        "entries": entries,
+    }
+    cat_path.write_text(json.dumps(out_cat, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return out_cat
+
 def validate_catalog(root: Path) -> dict:
     cat_path = root / "art_src/references/catalog.json"
     if not cat_path.is_file():
@@ -965,3 +1069,4 @@ def validate_catalog(root: Path) -> dict:
         "missing_files": missing,
         "invalid_licenses": bad_lic,
     }
+

@@ -241,6 +241,36 @@ def main(argv: list[str] | None = None) -> int:
     elif cmd == "nitpick-export":
         from . import nitpick_refinement_engine
         print(json.dumps(nitpick_refinement_engine.export_nitpick_pack(root), ensure_ascii=False, indent=2))
+    elif cmd == "cutscene-qa":
+        from . import cutscene_pose_engine
+        rep = cutscene_pose_engine.run_cutscene_pose_engine(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "ok": rep["ok"],
+            "counts": rep["counts"],
+            "avg_pose_silhouette_score": rep["avg_pose_silhouette_score"],
+            "poses_all_valid": rep["poses_all_valid"],
+            "sequence_score": rep["sequence_qa"].get("sequence_score", 0.0),
+            "sequence_valid": rep["sequence_qa"].get("valid", False),
+            "live_cine_ok": rep["live_cine_ok"],
+            "scripts_issues": len(rep["scripts_qa"].get("issues", [])),
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
+    elif cmd == "fetch-dragon-refs":
+        from . import reference_library
+        cap = int(args[1]) if len(args) >= 2 else 10
+        cat = reference_library.fetch_dragon_refs(root, per_category_cap=cap)
+        print(json.dumps({"total_plates": cat["total_plates"], "category_counts": cat["category_counts"]}, ensure_ascii=False, indent=2))
+    elif cmd == "dragon-qa":
+        from . import dragon_engine
+        rep = dragon_engine.run_dragon_engine(root, out_dir=out_dir, run_mcp="--skip-mcp" not in args)
+        print(json.dumps({
+            "ok": rep["ok"],
+            "counts": rep["counts"],
+            "avg_dragon_score": rep["avg_dragon_score"],
+            "archetypes_all_valid": rep["archetypes_all_valid"],
+            "references": rep["references"],
+            "outputs": rep["outputs"],
+        }, ensure_ascii=False, indent=2))
     elif cmd == "fencing-qa":
         from . import fencing_engine
         rep = fencing_engine.run_fencing_qa(root, out_dir=out_dir)

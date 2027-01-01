@@ -1685,6 +1685,201 @@ asyncio.run(main())
     return {"passed": len(issues) == 0, "checks": checks, "mcp_summary": mcp_summary, "issues": issues}
 
 
+def _monkey_cutscene_pose_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 20: Narrative pose silhouette QA, 180-deg sequence continuity, fault injection, and live cine/script audit."""
+    from . import cutscene_pose_engine as cpe
+
+    issues: list[str] = []
+    checks = 0
+    _ = rng
+
+    # 1. Audit live Alikhann scripts in data/cutscenes.json (read-only)
+    if (root / "data/cutscenes.json").is_file():
+        sq = cpe.audit_cutscene_scripts(root)
+        checks += sq.get("total", 0)
+        if sq.get("issues"):
+            issues.extend([f"script:{x}" for x in sq["issues"]])
+
+    # 2. Verify generated pose packs if present
+    poses_dir = root / "art_src/aseprite/cutscene_poses"
+    if poses_dir.is_dir():
+        from PIL import Image
+        for stem, *_ in cpe.POSE_PACK_SPECS:
+            png = poses_dir / f"{stem}.png"
+            ase = poses_dir / f"{stem}.aseprite"
+            checks += 2
+            if not png.is_file() or not ase.is_file():
+                issues.append(f"Missing cutscene pose asset: {stem}")
+                continue
+            with Image.open(png) as raw:
+                im = raw.convert("RGBA")
+            if im.size != (320, 640) or not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+                issues.append(f"Invalid pose strip size/alpha: {stem}")
+
+    # 3. MCP cutscene & pose fault-injection probe
+    mcp_summary: dict = {}
+    if MCP_DIR.is_dir() and UV_EXE.is_file():
+        probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import cutscene
+
+async def main():
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        p_ok = p / "pose_ok.png"
+        await cutscene.generate_cutscene_pose_sprite(str(p_ok), pose="lantern_raise", species="amurrun", directions=8, frames=2, overwrite=True)
+        aud_ok = json.loads(await cutscene.audit_pose_silhouette(str(p_ok)))
+        bad_im = Image.open(p_ok).convert("RGBA")
+        bad_im.putpixel((0, 0), (200, 100, 80, 255))
+        bad_im.putpixel((30, 30), (160, 160, 160, 128))
+        p_bad = p / "pose_bad.png"; bad_im.save(p_bad)
+        aud_bad = json.loads(await cutscene.audit_pose_silhouette(str(p_bad)))
+
+        s1 = p / "s1.png"
+        r1 = json.loads(await cutscene.compose_cutscene_shot(str(s1), {
+            "id": "s1", "backdrop": "trove_gate", "camera": "static",
+            "actors": [
+                {"id": "a", "species": "human", "pose": "inspect_letter", "dir": "E", "x": 112, "y": 134},
+                {"id": "b", "species": "dwarf", "pose": "lantern_raise", "dir": "W", "x": 208, "y": 134},
+            ],
+        }, frames=4, overwrite=True))
+        s1_aud = json.loads(await cutscene.audit_cutscene_qa(str(s1), metadata_json=json.dumps(r1["shot_meta"]), frame_count=4, max_colors=64))
+        bad_m = json.loads(json.dumps(r1["shot_meta"]))
+        bad_m["actors"][0]["head_bbox"] = [100, 145, 116, 165]
+        bad_m["actors"][0]["facing_x"] = -1.0
+        s1_bad = json.loads(await cutscene.audit_cutscene_qa(str(s1), metadata_json=json.dumps(bad_m), frame_count=4, max_colors=64))
+
+        s2_flip = p / "s2_flip.png"
+        r2_flip = json.loads(await cutscene.compose_cutscene_shot(str(s2_flip), {
+            "id": "s2_flip", "backdrop": "mist_road", "camera": "static",
+            "actors": [
+                {"id": "b", "species": "dwarf", "pose": "lantern_raise", "dir": "E", "x": 112, "y": 132},
+                {"id": "a", "species": "human", "pose": "oath_salute", "dir": "W", "x": 208, "y": 132},
+            ],
+        }, frames=4, overwrite=True))
+        seq_bad = json.loads(await cutscene.audit_cutscene_sequence([str(s1), str(s2_flip)], shot_metas=[r1["shot_meta"], r2_flip["shot_meta"]], max_colors=64))
+        print(json.dumps({
+            "pose_ok": bool(aud_ok["valid"]),
+            "pose_fault_caught": (not aud_bad["valid"]) and any("half_alpha" in x for x in aud_bad["issues"]) and any("edge_bleed" in x for x in aud_bad["issues"]),
+            "shot_ok": bool(s1_aud["valid"]),
+            "sub_eyeline_caught": (not s1_bad["valid"]) and any("subtitle_occludes_actor" in x for x in s1_bad["issues"]) and any("broken_eyeline" in x for x in s1_bad["issues"]),
+            "rule180_caught": any("180_rule_violation" in x for x in seq_bad["sequence_issues"]),
+        }))
+
+asyncio.run(main())
+"""
+        proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=180)
+        checks += 5
+        if proc.returncode == 0 and proc.stdout.strip():
+            mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+            if not all(bool(mcp_summary.get(k)) for k in ("pose_ok", "pose_fault_caught", "shot_ok", "sub_eyeline_caught", "rule180_caught")):
+                issues.append(f"cutscene pose QA probe failed: {mcp_summary}")
+        else:
+            issues.append(f"cutscene pose QA probe crashed: {proc.stderr[-300:]}")
+    else:
+        issues.append("aseprite-mcp or uv.exe not found")
+
+    return {"passed": len(issues) == 0, "checks": checks, "mcp_summary": mcp_summary, "issues": issues}
+
+
+def _monkey_dragon_great_beast_qa(root: Path, rng: random.Random) -> dict:
+    """Monkey 21: Dragon & Great Beast 160x160 (~128px) taxonomy, 8-dir packs, open references & fault injection."""
+    from . import dragon_engine as de
+
+    issues: list[str] = []
+    checks = 0
+    _ = rng
+
+    # 1. Open-license dragon/anatomy reference catalog check
+    refs = de._audit_reference_library(root)
+    if refs["present"]:
+        checks += 3
+        if refs["total_dragon_refs"] < 24:
+            issues.append(f"Too few dragon references: {refs['total_dragon_refs']}<24")
+
+    # 2. Validate generated 8 archetype packs if present
+    arch_dir = root / "art_src/aseprite/dragon_pack/archetypes"
+    if arch_dir.is_dir():
+        from PIL import Image
+        for stem, *_ in de.ARCHETYPE_PACK_SPECS:
+            png = arch_dir / f"{stem}.png"
+            ase = arch_dir / f"{stem}.aseprite"
+            checks += 2
+            if not png.is_file() or not ase.is_file():
+                issues.append(f"Missing dragon pack asset: {stem}")
+                continue
+            with Image.open(png) as raw:
+                im = raw.convert("RGBA")
+            if im.size != (160 * 4, 160 * 8) or not all(a in (0, 255) for a in im.getchannel("A").tobytes()):
+                issues.append(f"Invalid dragon sheet size/alpha: {stem}")
+
+    # 3. MCP taxonomy + 8-dir generation + fault-injection probe
+    mcp_summary: dict = {}
+    if MCP_DIR.is_dir() and UV_EXE.is_file():
+        probe = """
+import asyncio, json, tempfile
+from pathlib import Path
+from PIL import Image
+from aseprite_mcp.tools import dragon
+
+async def main():
+    cat = json.loads(await dragon.list_dragon_catalog())
+    tax_ok = (
+        len(cat["archetypes"]) == 8
+        and cat["archetypes"]["western_dragon"]["legs"] == 4
+        and cat["archetypes"]["wyvern"]["legs"] == 2
+        and cat["archetypes"]["long_chinese"]["claws"] == 5
+        and cat["archetypes"]["ryu_japanese"]["claws"] == 3
+        and cat["archetypes"]["yong_korean"]["claws"] == 4
+    )
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td)
+        ok_n = 0
+        for arch in ("western_dragon", "wyvern", "long_chinese"):
+            out = p / f"{arch}.png"
+            res = json.loads(await dragon.generate_dragon_sprite(str(out), archetype=arch, animation="idle", frames=2, directions=8, overwrite=True))
+            aud = json.loads(await dragon.audit_dragon_sprite(str(out), archetype=arch, metadata_json=json.dumps(res)))
+            if aud["valid"] and aud["dragon_score"] >= 90.0:
+                ok_n += 1
+        # Fault injection: half-alpha + edge bleed + taxonomy violation
+        src = p / "wyvern.png"
+        bad = Image.open(src).convert("RGBA")
+        bad.putpixel((0, 0), (220, 80, 40, 255))
+        bad.putpixel((80, 80), (140, 140, 140, 128))
+        bp = p / "bad.png"; bad.save(bp)
+        fb = json.loads(await dragon.audit_dragon_sprite(str(bp), archetype="wyvern"))
+        fa = json.loads(await dragon.audit_dragon_sprite(str(src), archetype="wyvern", metadata_json=json.dumps({"archetype": "wyvern", "legs": 4, "wings": 2, "claws": 3, "limbs": 6})))
+        print(json.dumps({
+            "tax_ok": tax_ok,
+            "ok_n": ok_n,
+            "fault_alpha_bleed": (not fb["valid"]) and any("half_alpha" in x for x in fb["issues"]) and any("edge_bleed" in x for x in fb["issues"]),
+            "fault_anatomy": (not fa["valid"]) and any("anatomy_rule" in x for x in fa["issues"]),
+        }))
+
+asyncio.run(main())
+"""
+        proc = subprocess.run([str(UV_EXE), "--directory", str(MCP_DIR), "run", "python", "-c", probe], capture_output=True, text=True, timeout=180)
+        checks += 6
+        if proc.returncode == 0 and proc.stdout.strip():
+            mcp_summary = json.loads(proc.stdout.strip().splitlines()[-1])
+            ok = (
+                bool(mcp_summary.get("tax_ok"))
+                and mcp_summary.get("ok_n") == 3
+                and bool(mcp_summary.get("fault_alpha_bleed"))
+                and bool(mcp_summary.get("fault_anatomy"))
+            )
+            if not ok:
+                issues.append(f"dragon QA probe failed: {mcp_summary}")
+        else:
+            issues.append(f"dragon QA probe crashed: {proc.stderr[-300:]}")
+    else:
+        issues.append("aseprite-mcp or uv.exe not found")
+
+    return {"passed": len(issues) == 0, "checks": checks, "mcp_summary": mcp_summary, "issues": issues}
+
+
 def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: int = 120) -> dict:
     rng = random.Random(seed)
     out = out_dir or (root / "docs/art_reports")
@@ -1709,6 +1904,8 @@ def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: i
     m17 = _monkey_weather_particles_qa(root, rng)
     m18 = _monkey_environment_scenery_qa(root, rng)
     m19 = _monkey_nitpick_feedback_loop_qa(root, rng)
+    m20 = _monkey_cutscene_pose_qa(root, rng)
+    m21 = _monkey_dragon_great_beast_qa(root, rng)
 
     comp_samples = m2.pop("_samples", [])
     ref_studies = m4.pop("_studies", [])
@@ -1734,6 +1931,8 @@ def run_chaos(root: Path, out_dir: Path | None = None, seed: int = 42, rounds: i
         "weather_particles_qa": m17,
         "environment_scenery_qa": m18,
         "nitpick_feedback_loop_qa": m19,
+        "cutscene_pose_qa": m20,
+        "dragon_great_beast_qa": m21,
     }
     all_passed = all(m["passed"] for m in monkeys.values())
     json_path = out / "chaos_report.json"

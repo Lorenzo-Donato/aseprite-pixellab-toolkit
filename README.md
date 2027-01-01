@@ -1,6 +1,6 @@
 # Stray Byte Studios | Aseprite & PixelLab Toolkit
 
-Toolkit de engenharia de pixel art, animação, anatomia, iluminação, VFX, combate, cabelo, cavalaria, clima, cenário e refinamento *nitpick* da **Stray Byte Studios** (atualizado de Alikhann `antigravity/art-toolkit-chaos` @ `afa4f27` + extensões `aseprite-mcp` @ `9feb38a`).
+Toolkit de engenharia de pixel art, animação, anatomia, iluminação, VFX, combate, cabelo, cavalaria, clima, cenário, cutscenes, feras/dragões e refinamento *nitpick* da **Stray Byte Studios** (atualizado de Alikhann `antigravity/art-toolkit-chaos` @ `04d3f1e7` + extensões `aseprite-mcp` @ `8108b05`).
 
 > Os executáveis externos (Aseprite CLI, Blender 5.3, `uv`), credenciais PixelLab e assets/dados do jogo (`assets/`, `art_src/`, `data/`, `builds/`) ficam fora deste repositório.
 
@@ -19,12 +19,14 @@ Toolkit de engenharia de pixel art, animação, anatomia, iluminação, VFX, com
 - **Weather, Particles & Lightning Engine:** `weather_engine.py` (10 partículas ambientais com **neve fofa multi-escala & nevasca em pó Bayer 4×4 sem riscos de granizo**, 5 eventos de raio em 3 fases com telégrafo, 5 overlays toroidais e loop-exatos, showcase de 6 biomas com relevo de neve orgânico em Grapia e GIF animado).
 - **Environment, Flora, Crops, Produce & Enterable Mountains:** `environment_engine.py` (8 árvores de pomar/bioma, 8 lavouras e cestas, 15 ícones `28×28` de frutas/legumes/alimentos e 5 montanhas/escarpas incluindo 3 cavernas/minas entráveis multi-box com corredor caminhável).
 - **Nitpick Engine v2 & 4 Hero Landmarks:** `nitpick_refinement_engine.py` (loop automatizado de diagnóstico → refinamento quantizado `sel-out` → limpeza de órfãos/ciano → aprovação, 4 marcos heroicos: `arvore_cerejeira_zarvia`, `forja_ana`, `barraca_colheita`, `portal_ruina_montanha`, e showcase cross-engine com GIF épico).
-- **19 Macaquinhos do Caos (`chaos_monkey.py`):** `rig_morphology`, `equipment_composition`, `skin_contrast`, `reference_pipeline`, `aseprite_engine`, `vfx_particles`, `fencing_qa`, `animatic_engine`, `combat_physics`, `customization_qa`, `chaos_arena_lighting`, `dwarf_craft_qa`, `pixel_craft_detail`, `blood_bleed_poison_qa`, `hair_qa_strands`, `cavalry_mounts_stables_qa`, `weather_particles_qa`, `environment_scenery_qa`, `nitpick_feedback_loop_qa`.
+- **Narrative Poses & Pixel-Art Cutscene QA Engine:** `cutscene_pose_engine.py` (12 poses narrativas 3D em 8 direções × 5 espécies anatômicas, 4 planos `320×180` nativos do `CineScreen`, auditoria em 8 pilares com `cutscene_score`, zona segura de legenda `y=151`, Regra dos 180°, linha de olhar e reel GIF).
+- **Dragon & Great Beast Engine (`160×160` / ~128 px):** `dragon_engine.py` (8 arquétipos ocidentais e orientais — `western_dragon`, `wyvern`, `drake`, `lindworm`, `amphiptere`, `long_chinese` 5 garras, `ryu_japanese` 3 garras, `yong_korean` 4 garras — 8 padrões procedurais × 8 temas, 4 animações com baforadas Bayer 4×4, 30 referências abertas Wikimedia Commons e comparativo 1:1).
+- **21 Macaquinhos do Caos (`chaos_monkey.py`):** `rig_morphology`, `equipment_composition`, `skin_contrast`, `reference_pipeline`, `aseprite_engine`, `vfx_particles`, `fencing_qa`, `animatic_engine`, `combat_physics`, `customization_qa`, `chaos_arena_lighting`, `dwarf_craft_qa`, `pixel_craft_detail`, `blood_bleed_poison_qa`, `hair_qa_strands`, `cavalry_mounts_stables_qa`, `weather_particles_qa`, `environment_scenery_qa`, `nitpick_feedback_loop_qa`, `cutscene_pose_qa`, `dragon_great_beast_qa`.
 - **Rig & PixelLab:** `tools/rig/rig.py`, `tools/pixellab/pl.py`, `tools/pixellab/anim.py`.
 
 ## Extensões `aseprite-mcp` (`mcp_extensions/`)
 
-Inclui os **12 módulos autorais** desenvolvidos sobre `diivi/aseprite-mcp` (`anatomy.py`, `vfx.py`, `fencing.py`, `animatic.py`, `customization.py`, `lighting.py`, `detail.py`, `blood.py`, `hair.py`, `cavalry.py`, `weather.py`, `environment.py`, além de `guide.py`), seus 12 arquivos `pytest` e instruções de registro em [`mcp_extensions/README.md`](mcp_extensions/README.md).
+Inclui os **14 módulos autorais** desenvolvidos sobre `diivi/aseprite-mcp` (`anatomy.py`, `vfx.py`, `fencing.py`, `animatic.py`, `customization.py`, `lighting.py`, `detail.py`, `blood.py`, `hair.py`, `cavalry.py`, `weather.py`, `environment.py`, `cutscene.py`, `dragon.py`, além de `guide.py`), seus 14 arquivos `pytest` e instruções de registro em [`mcp_extensions/README.md`](mcp_extensions/README.md).
 
 ## Bíblias Técnicas (`docs/`)
 
@@ -40,6 +42,8 @@ Inclui os **12 módulos autorais** desenvolvidos sobre `diivi/aseprite-mcp` (`an
 - [`docs/WEATHER_PARTICLES_BIBLE.md`](docs/WEATHER_PARTICLES_BIBLE.md)
 - [`docs/ENVIRONMENT_SCENERY_BIBLE.md`](docs/ENVIRONMENT_SCENERY_BIBLE.md)
 - [`docs/NITPICK_REFINEMENT_BIBLE.md`](docs/NITPICK_REFINEMENT_BIBLE.md)
+- [`docs/CUTSCENE_POSE_QA_BIBLE.md`](docs/CUTSCENE_POSE_QA_BIBLE.md)
+- [`docs/DRAGON_ENGINE_BIBLE.md`](docs/DRAGON_ENGINE_BIBLE.md)
 
 ## Comandos Principais
 
@@ -61,6 +65,9 @@ python -m tools.art_toolkit weather-export
 python -m tools.art_toolkit environment-qa
 python -m tools.art_toolkit environment-export
 python -m tools.art_toolkit nitpick-qa
+python -m tools.art_toolkit cutscene-qa
+python -m tools.art_toolkit fetch-dragon-refs
+python -m tools.art_toolkit dragon-qa
 python -m tools.art_toolkit customization-export assets/characters/head
 ```
 

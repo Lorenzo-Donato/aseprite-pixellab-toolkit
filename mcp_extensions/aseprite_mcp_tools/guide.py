@@ -157,13 +157,28 @@ async def animation_workflow_guide(use_case: str = "character") -> str:
             "Preserve directional asymmetry intentionally (eye patch, monocle, claw scar, broken horn), and check mirror IoU >= 0.70 on symmetric items via audit_head_strip.",
             "Pack approved strips into editable 8-frame tagged .aseprite files with pack_head_strip_to_aseprite.",
         ]
-    elif use_case in ("animatic", "film", "cutscene"):
+    elif use_case in ("animatic", "film"):
         bullets = [
             "Keep a strict pixel-perfect canvas (320x180 for Alikhann CineScreen) with zero mixels: integer-lock camera pans and scale all layers/props at 1:1 pixel density.",
             "Frame important subjects inside the letterbox safe zone (default y = 20..160) using rule-of-thirds guides on an opaque camera_guides layer.",
             "Lock ONE palette across the entire shot (<= 40 colors typical) and apply fixed screen-space Bayer 4x4 ordered dithering so colors never boil frame-to-frame.",
             "Block 3D camera moves and two-character weight transfer (lifting, bracing, channeling) in Blender, then run pixelize_render_sequence to produce an editable .aseprite clip + 8-column strip.",
             "Validate cut-to-cut luminance continuity, palette budget, boil rate, and safe-zone contrast with audit_animatic_film before exporting via export_cine_strip.",
+        ]
+    elif use_case in ("cutscene", "poses", "cutscene_qa"):
+        bullets = [
+            "Generate expressive 8-direction narrative acting poses (80x80, FEET=(40,64), PITCH=20°) via generate_cutscene_pose_sprite across 5 distinct species (human, dwarf, amurrun, isok, elf).",
+            "Validate silhouette readability (compactness, binary alpha, edge margin, 8-dir height consistency, SE<->SW / E<->W / NE<->NW mirror IoU) with audit_pose_silhouette.",
+            "Compose native 320x180 CineScreen shots at 1:1 pixel density (zero mixels, integer camera pans) via compose_cutscene_shot, keeping heads above the subtitle band (y < 151).",
+            "Score every shot across 8 QA pillars (resolution, palette/alpha, temporal stability, letterbox safe zone, subtitle occlusion, figure-ground contrast, eyeline, rule-of-thirds) via audit_cutscene_qa.",
+            "Verify multi-shot cuts for cross-cut luminance jumps and 180-degree rule continuity with audit_cutscene_sequence.",
+        ]
+    elif use_case in ("dragon", "great_beast", "dragons", "boss"):
+        bullets = [
+            "Use 160x160 cells (~128px creature body budget, 2px safety margin) matching Alikhann's boss sheet density in top-down 3/4 (PITCH=20°, 8 directions S..SW).",
+            "Respect anatomical taxonomy via list_dragon_catalog: Western Dragon (hexapod: 4 legs + 2 wings), Wyvern (tetrapod: 2 legs + 2 wings), Drake (4 legs, 0 wings), Lindworm (2 forelimbs), Amphiptere (0 legs + 2 wings), Eastern Long (5 claws, antlers, pearl), Ryu (3 claws), Yong (4 claws, yeouiju).",
+            "Generate layered .aseprite or 8-dir PNG sheets with generate_dragon_sprite across 8 themes, 8 procedural scale/hide patterns (imbricate, ridged_plate, carp_81, feather_scale, stripe_tiger, spotted_leopard, marbled_storm, ember_cracks) and 4 animations (idle, fly, roar, breath).",
+            "Audit every great beast with audit_dragon_sprite for binary alpha, palette budget, 128px body extent, edge bleed, orphan pixels, 8-dir mass/mirror coherence, and anatomical limb/claw compliance.",
         ]
     else:
         bullets = [

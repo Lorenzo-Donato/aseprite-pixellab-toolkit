@@ -1,6 +1,6 @@
 # Extensões Stray Byte Studios para `aseprite-mcp`
 
-Módulos autorais criados sobre [`diivi/aseprite-mcp`](https://github.com/diivi/aseprite-mcp) (branch local `straybyte/anatomy-coherence` @ `9feb38a`).
+Módulos autorais criados sobre [`diivi/aseprite-mcp`](https://github.com/diivi/aseprite-mcp) (branch local `straybyte/anatomy-coherence` @ `8108b05`).
 
 ## Módulos incluídos (`aseprite_mcp_tools/`)
 
@@ -18,7 +18,9 @@ Módulos autorais criados sobre [`diivi/aseprite-mcp`](https://github.com/diivi/
 | `cavalry.py` | `generate_mount_rig_sheet`, `compose_mounted_rider`, `audit_mounted_sprite`, `generate_stable_prop` | Montarias e cavaleiros em 8 direções reais (`SE/SW ≠ NE/NW`), espelho exato `NW/W/SW` e props de estábulo |
 | `weather.py` | `generate_weather_particle_strip`, `generate_lightning_event`, `generate_weather_tile_overlay`, `compose_weather_scene`, `audit_weather_fx` | 10 partículas climáticas (neve fofa multi-escala + nevasca em pó Bayer 4×4), 4 variantes de raio × 3 paletas, 5 overlays toroidais loop-exatos e neblina Bayer 4×4 |
 | `environment.py` | `generate_tree_sprite`, `generate_crop_sprite`, `generate_produce_icon`, `generate_mountain_structure`, `generate_landmark_structure`, `audit_environment_asset` | 7 árvores (+ variante colhida), 8 lavouras × 4 estágios, 15 ícones `28×28`, 5 montanhas (3 entráveis multi-box) e 4 marcos heroicos (`zarvia_blossom_tree`, `dwarf_forge`, `harvest_market_stall`, `ruin_mountain_portal`) |
-| `guide.py` | `animation_workflow_guide` | Guia contextual atualizado com todos os casos (`hair`, `cavalry`, `weather`, `environment_assets`, `nitpick`, etc.) |
+| `cutscene.py` | `generate_cutscene_pose_sprite`, `audit_pose_silhouette`, `compose_cutscene_shot`, `audit_cutscene_qa`, `audit_cutscene_sequence` | 12 poses narrativas em 8 direções × 5 espécies (`80×80`), composição `320×180` `CineScreen`, QA 8 pilares e Regra dos 180° |
+| `dragon.py` | `list_dragon_catalog`, `generate_dragon_sprite`, `audit_dragon_sprite` | 8 arquétipos ocidentais/orientais (`160×160` / ~128 px, 8 direções), 8 padrões × 8 temas, 4 animações e QA anatômico |
+| `guide.py` | `animation_workflow_guide` | Guia contextual atualizado com todos os casos (`hair`, `cavalry`, `weather`, `environment_assets`, `nitpick`, `cutscene`, `dragon`, etc.) |
 
 ## Como instalar sobre `diivi/aseprite-mcp`
 
@@ -39,10 +41,12 @@ from . import hair
 from . import cavalry
 from . import weather
 from . import environment
+from . import cutscene
+from . import dragon
 ```
 
 4. Rode os testes:
 
 ```powershell
-uv run pytest tests/test_anatomy.py tests/test_vfx.py tests/test_fencing.py tests/test_animatic.py tests/test_customization.py tests/test_lighting.py tests/test_detail.py tests/test_blood.py tests/test_hair.py tests/test_cavalry.py tests/test_weather.py tests/test_environment.py
+uv run pytest tests/test_anatomy.py tests/test_vfx.py tests/test_fencing.py tests/test_animatic.py tests/test_customization.py tests/test_lighting.py tests/test_detail.py tests/test_blood.py tests/test_hair.py tests/test_cavalry.py tests/test_weather.py tests/test_environment.py tests/test_cutscene.py tests/test_dragon.py
 ```
